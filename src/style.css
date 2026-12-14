@@ -276,7 +276,7 @@ input[type="range"] { width: 100%; accent-color: var(--ac); }
 .ed-panel[data-p="eye"] .ed-chip { padding: 0 10px; gap: 4px; }
 .ed-sub small { font: 500 12px ui-monospace, Menlo, monospace; }
 .ed-sub.on { background: var(--ed-fg); color: #111 !important; }
-.ed-dial { position: relative; height: 50px; touch-action: none; cursor: ew-resize; }
+.ed-dial { position: relative; flex: none; height: 50px; touch-action: none; cursor: ew-resize; }
 .ed-ticks { position: absolute; inset: 22px 0 8px; opacity: .6;
   background: repeating-linear-gradient(90deg, var(--ed-mu) 0 1px, transparent 1px 10px);
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); }
@@ -309,7 +309,7 @@ input[type="range"] { width: 100%; accent-color: var(--ac); }
   .ed-top { grid-column: 1 / -1; }
   .ed-stage { margin: 0 12px calc(env(safe-area-inset-bottom) + 16px) 16px; }
   .ed-side { grid-row: 2; grid-column: 2; overflow-y: auto; background: var(--ed-sf); gap: 0; padding: 4px 16px calc(env(safe-area-inset-bottom) + 16px); }
-  .ed-panel { display: flex; min-height: 0; padding: 14px 0; border-bottom: 1px solid var(--ed-sf2); }
+  .ed-panel { display: flex; flex-shrink: 0; min-height: 0; padding: 14px 0; border-bottom: 1px solid var(--ed-sf2); }
   .ed-panel:not(.on) { opacity: .72; }
   .ed-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; color: var(--ed-mu); }
   .ed-h .ed-who { margin-left: auto; font-weight: 400; letter-spacing: 0; font-size: 11px; }
@@ -621,3 +621,21 @@ body:has(.fintabs) .foot { background: var(--bg); padding-top: 10px; }
 .docrow .doc-t small { color: var(--mu); font-size: 12px; }
 .docrow .doc-a { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 #dadd { margin-top: 10px; width: 100%; }
+
+/* 候補を大きく見る */
+.viewer { display: grid; align-items: stretch; justify-content: stretch; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; background: #0a0a0c; padding: env(safe-area-inset-top) 0 0; z-index: 60; }
+.vw-top { display: flex; align-items: center; gap: 6px; padding: 6px 10px; }
+.vw-t { flex: 1; }
+.vw-stage { display: flex; gap: 8px; justify-content: center; align-items: stretch; min-height: 0; overflow: hidden; padding: 4px 10px; touch-action: pan-y; }
+.vw-stage figure { margin: 0; flex: 1 1 0; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 6px; justify-items: center; }
+.vw-stage canvas { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.vw-stage figcaption { font-size: 12px; color: var(--mu); text-align: center; }
+.vw-cand figcaption { color: var(--ac); }
+.vw-foot { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; padding: 10px 12px calc(env(safe-area-inset-bottom) + 12px); }
+.vw-foot .btn { margin: 0; }
+.pick { position: relative; }
+.pick .zoomhint { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; background: rgba(0, 0, 0, .55); display: grid; place-items: center; color: #fff; }
+/* 縦長の画面（スマホ縦）では、比べる相手と候補を上下に並べて大きく見せる */
+@media (max-aspect-ratio: 3/4) {
+  .vw-stage { flex-direction: column; }
+}

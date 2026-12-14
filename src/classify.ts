@@ -6,6 +6,9 @@ import type { Analysis } from './detect';
 
 export type Angle = 'front' | 'aori' | 'obliqueL' | 'obliqueR' | 'profileL' | 'profileR';
 
+/** 分類の「該当なし」の表示名 */
+export const SKIP_LABEL = '該当なし';
+export const shotLabel = (s: Shot) => (s.skip ? SKIP_LABEL : ANGLE_LABEL[s.angle]);
 export const ANGLES: Angle[] = ['front', 'obliqueL', 'obliqueR', 'profileL', 'profileR', 'aori'];
 export const ANGLE_LABEL: Record<Angle, string> = {
   front: '正面',
@@ -57,6 +60,8 @@ export interface Shot {
   full?: HTMLCanvasElement;
   a: Analysis;
   angle: Angle;
+  /** 分類「該当なし」：どの向きにも当てはまらない写真（記録ボードを持った写真など）。自動では選ばない */
+  skip?: boolean;
 }
 
 /**
