@@ -40,11 +40,11 @@ type Tab = 'tf' | 'eye' | 'color' | 'onion' | 'auto';
 type Sub = 'move' | 'zoom' | 'rot';
 
 const TABS: [Tab, string, string][] = [
-  ['tf', 'sliders', '変形'],
-  ['eye', 'blur', '目元'],
+  ['tf', 'sliders', '位置'],
+  ['eye', 'blur', 'ぼかし'],
   ['color', 'color', '色'],
   ['onion', 'onion', '重ね'],
-  ['auto', 'wand', '自動'],
+  ['auto', 'wand', '戻す'],
 ];
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -92,11 +92,11 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
   const tabs = TABS.filter(([t]) => N > 1 || t !== 'onion');
   el.innerHTML = `
     <header class="ed-top">
-      <button class="ed-ic" data-a="cancel" aria-label="キャンセル">${icon('close')}</button>
+      <button class="ed-txt" data-a="cancel" aria-label="変更を捨てて閉じる">やめる</button>
       <div class="ed-title">${ctx.title}<small>${ctx.sub}</small></div>
       <button class="ed-ic" data-a="undo" aria-label="取り消す">${icon('undo')}</button>
       <button class="ed-ic" data-a="redo" aria-label="やり直す">${icon('redo')}</button>
-      <button class="ed-ok" data-a="done" aria-label="完了">${icon('check', 24)}</button>
+      <button class="ed-ok" data-a="done" aria-label="変更を保存して閉じる">${icon('check', 18)}<span>完了</span></button>
     </header>
     <div class="ed-stage">
       <div class="ed-canvas" style="display:grid;grid-template-columns:repeat(${ctx.cols},minmax(0,1fr));aspect-ratio:${Math.round(TW)}/${Math.round(TH)};width:min(100cqw, calc(100cqh * ${ratio.toFixed(4)}))">
@@ -107,11 +107,11 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
     </div>
     <div class="ed-side">
       <section class="ed-panel" data-p="tf">
-        <h3 class="ed-h">${icon('sliders', 16)}変形<span class="ed-who"></span></h3>
+        <h3 class="ed-h">${icon('sliders', 16)}位置・大きさ・傾き<span class="ed-who"></span></h3>
         <div class="ed-subs">
-          <button class="ed-sub" data-sub="move" aria-label="移動">${icon('move')}<small data-v="move"></small></button>
-          <button class="ed-sub" data-sub="zoom" aria-label="拡大・縮小">${icon('zoom')}<small data-v="zoom"></small></button>
-          <button class="ed-sub" data-sub="rot" aria-label="傾き">${icon('rotate')}<small data-v="rot"></small></button>
+          <button class="ed-sub" data-sub="move" aria-label="移動">${icon('move')}<span>移動</span><small data-v="move"></small></button>
+          <button class="ed-sub" data-sub="zoom" aria-label="拡大・縮小">${icon('zoom')}<span>大きさ</span><small data-v="zoom"></small></button>
+          <button class="ed-sub" data-sub="rot" aria-label="傾き">${icon('rotate')}<span>傾き</span><small data-v="rot"></small></button>
         </div>
         <div class="ed-dial" aria-label="左右にドラッグして調整。2回タップで元に戻す">
           <span class="ed-dial-v"></span><div class="ed-ticks"></div><div class="ed-mark"></div>
@@ -127,16 +127,16 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
         <h3 class="ed-h">${icon('blur', 16)}目元ぼかし</h3>
         <div class="ed-chips">
           <label class="ed-chip ed-toggle"><input type="checkbox" data-c="eyeOn"><span>ぼかす</span></label>
-          <button class="ed-chip" data-a="eyeAdd" aria-label="ぼかしを追加">${icon('plus', 20)}</button>
-          <button class="ed-chip" data-a="eyeDel" aria-label="選んだぼかしを削除">${icon('trash', 20)}</button>
-          <button class="ed-chip" data-a="eyeLink" aria-label="左右の目をいっしょに動かす">${icon('link', 20)}</button>
+          <button class="ed-chip" data-a="eyeAdd" aria-label="ぼかしを追加">${icon('plus', 20)}<span>追加</span></button>
+          <button class="ed-chip" data-a="eyeDel" aria-label="選んだぼかしを削除">${icon('trash', 20)}<span>削除</span></button>
+          <button class="ed-chip" data-a="eyeLink" aria-label="左右の目をいっしょに動かす">${icon('link', 20)}<span>左右連動</span></button>
         </div>
         <div class="ed-sl">${icon('blur', 18)}<input type="range" data-c="eyeSize" min="0.04" max="0.4" step="0.005" aria-label="ぼかしの大きさ"><small data-v="eye"></small></div>
         <div class="ed-sl"><span class="ed-sl-t">縦横</span><input type="range" data-c="eyeRatio" min="0.25" max="1.2" step="0.01" aria-label="ぼかしの縦横比（縦の長さ ÷ 横の長さ）"><small data-v="eyeRatio"></small></div>
       </section>
       <section class="ed-panel" data-p="color">
         <h3 class="ed-h">${icon('color', 16)}色合わせ</h3>
-        <div class="ed-sl">${icon('color', 18)}<input type="range" data-c="color" min="0" max="1" step="0.05" aria-label="色合わせの強さ"><small data-v="color"></small></div>
+        <div class="ed-sl">${icon('color', 18)}<input type="range" data-c="color" min="0" max="2" step="0.05" aria-label="色合わせの強さ（100% で術前と術後の肌の明るさ・色がそろう）"><small data-v="color"></small></div>
         <div class="ed-chips"><button class="ed-chip wide" data-hold>${icon('compare', 20)}<span>押している間 補正なし</span></button></div>
       </section>
       <section class="ed-panel" data-p="onion">
@@ -145,7 +145,8 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
         <div class="ed-sl">${icon('onion', 18)}<input type="range" data-c="onion" min="0.1" max="0.9" step="0.05" aria-label="重ねる濃さ"><small data-v="onion"></small></div>
       </section>
       <section class="ed-panel" data-p="auto">
-        <h3 class="ed-h">${icon('wand', 16)}自動配置に戻す</h3>
+        <h3 class="ed-h">${icon('wand', 16)}自動の位置に戻す</h3>
+        <p class="ed-note">手で動かした位置・大きさ・傾きを外して、アプリが最初にそろえた状態に戻します。</p>
         <div class="ed-chips">
           <button class="ed-chip wide" data-a="autoSel">${icon('wand', 20)}<span data-v="autoSel"></span></button>
           ${N > 1 ? '<button class="ed-chip wide" data-a="autoAll"><span>すべて</span></button>' : ''}

@@ -5,7 +5,7 @@
  */
 import './style.css';
 import { analyze, loadModels, rotated, uprightRotation } from './detect';
-import { ANGLES, ANGLE_LABEL, classify, makePairs, poseDistance, type Angle, type Shot } from './classify';
+import { ANGLES, ANGLE_LABEL, boardPenalty, classify, hasBoard, makePairs, poseDistance, type Angle, type Shot } from './classify';
 import { PART_LABEL, newSide, type Layout, type PairState, type Part, type Side } from './render';
 import { PROGRESS_OPTIONS, buildPrompt, progressText, type Progress, type PromptInput } from './prompt';
 import { loadSettings, saveSettings } from './settings';
@@ -16,6 +16,7 @@ import * as F from './finish';
 import * as MS from './master';
 import * as RS from './resume';
 import * as PF from './profile';
+import { feedbackBtn, flushFeedback, openFeedback } from './feedback';
 
 const BASE = import.meta.env.BASE_URL;
 const app = document.getElementById('app')!;
@@ -140,7 +141,7 @@ const prog = (n: number) =>
     (_, i) => `<i class="${i < n ? 'd' : i === n ? 'c' : ''}"></i>`,
   ).join('')}<span>${STEPS[n]}</span></div>`;
 const topBar = (left: string, title: string, right = '') =>
-  `<header class="top"><div class="top-l">${left}</div><div class="title">${title}</div><div class="top-r">${right}</div></header>`;
+  `<header class="top"><div class="top-l">${left}</div><div class="title">${title}</div><div class="top-r">${right}${feedbackBtn()}</div></header>`;
 const backBtn = (label = '戻る') => `<button class="ib" id="back" aria-label="${label}">${icon('back', 24)}</button>`;
 const alertBox = (msg: string) => `<p class="alert">${icon('warn', 18)}<span>${esc(msg)}</span></p>`;
 /**
@@ -461,7 +462,8 @@ function showTop(error = '') {
     app.append(
       h(`<section class="card hero"><span class="dbx-ic big">${icon('folder', 34)}</span>
         <p>Dropbox の症例写真フォルダから患者を探します。最初に一度だけログインが必要です。</p>
-        <button class="btn" id="login">Dropbox にログイン</button></section>`),
+        <button class="btn" id="login">Dropbox にログイン</button>
+        <button class="btn ghost" data-local>${icon('photos', 18)}端末の写真から作る</button></section>`),
     );
     $('#login').onclick = () => dbx.login().catch((e) => showTop(String(e.message ?? e)));
   }
@@ -480,17 +482,21 @@ function showTop(error = '') {
     }
     home.append(row);
   }
-  home.append(h(`<h2 class="sect">ツール</h2>`));
+  home.append(h(`<h2 class="sect">作る</h2>`));
+  const work = h(`<div class="tools">
+    <button class="tool" data-t="local">${icon('photos', 22)}<b>端末の写真から作る</b><small>Dropbox を使わずに</small></button>
+    <button class="tool" data-t="stock" ${stock.length ? '' : 'disabled'}>${icon('grid', 22)}<b>複数症例</b><small>${stock.length ? `ストック ${stock.length}件` : '書き出しで「ストックに入れる」と使えます'}</small></button>
+    <button class="tool" data-t="prompt">${icon('copy', 22)}<b>依頼文</b><small>ChatGPT に貼る文を作る</small></button></div>`);
+  home.append(work);
+  home.append(h(`<h2 class="sect">設定</h2>`));
   const tools = h(`<div class="tools">
-    <button class="tool" data-t="prompt">${icon('copy', 22)}<b>依頼文</b><small>ChatGPT に貼る</small></button>
+    <button class="tool" data-t="prof">${icon('logo', 22)}<b>院・医師</b><small>${esc(PF.activeClinic().name)}${PF.activeDoctor() ? '・' + esc(PF.activeDoctor()!.name) : ''}</small></button>
     <button class="tool" data-t="tpl">${icon('layers', 22)}<b>テンプレート</b><small>書き出しの型</small></button>
     <button class="tool" data-t="logo">${icon('logo', 22)}<b>ロゴ・素材</b><small>形と色</small></button>
-    <button class="tool" data-t="master">${icon('text', 22)}<b>術式マスタ</b><small>正式名・価格・リスク</small></button>
-    <button class="tool" data-t="local">${icon('photos', 22)}<b>端末の写真</b><small>から作る</small></button>
-    <button class="tool" data-t="prof">${icon('logo', 22)}<b>院・医師</b><small>${esc(PF.activeClinic().name)}${PF.activeDoctor() ? '・' + esc(PF.activeDoctor()!.name) : ''}</small></button>
-    <button class="tool" data-t="stock" ${stock.length ? '' : 'disabled'}>${icon('grid', 22)}<b>複数症例</b><small>ストック ${stock.length}件</small></button></div>`);
+    <button class="tool" data-t="master">${icon('text', 22)}<b>術式マスタ</b><small>正式名・価格・リスク</small></button></div>`);
   home.append(tools);
-  $$('.tool', tools).forEach((b) => {
+  $$('[data-local]').forEach((b) => (b.onclick = () => showLocal()));
+  [...$$('.tool', work), ...$$('.tool', tools)].forEach((b) => {
     b.onclick = () => {
       const t = b.dataset.t;
       if (t === 'prompt') showPrompt();
@@ -1050,8 +1056,17 @@ function stackGroups(list: PairItem[]): PairItem[][] {
 let reelInsetOn = true;
 function diffNote(p: PairState) {
   const d = Math.abs(p.before.shot.a.yaw - p.after.shot.a.yaw) + Math.abs(p.before.shot.a.pitch - p.after.shot.a.pitch);
-  return `<span class="${d > 12 ? 'warnTxt' : ''}">向きの差 ${d.toFixed(0)}°</span>`;
+  const warn: string[] = [];
+  const board = [p.before.shot, p.after.shot].filter(hasBoard).map((s) => (s === p.before.shot ? '術前' : '術後'));
+  if (board.length) warn.push(`${board.join('・')}に記録ボードが写っています。写真を選び直してください`);
+  if (p.before.shot.angle !== p.after.shot.angle) warn.push(`術前は「${ANGLE_LABEL[p.before.shot.angle]}」の写真です`);
+  if (d > 12) warn.push(`向きの差 ${d.toFixed(0)}°。向きが近い写真に選び直すとそろいます`);
+  if (!warn.length) return `<span>向きの差 ${d.toFixed(0)}°</span>`;
+  return warn.map((w) => `<span class="warnTxt">${w}</span>`).join('');
 }
+/** オン・オフのスイッチ（押すと切り替わる。今の状態を「オン／オフ」で示す） */
+const toggle = (id: string, on: boolean, disabled = false) =>
+  `<button class="tg" id="${id}" role="switch" aria-checked="${on}" aria-pressed="${on}" ${disabled ? 'disabled' : ''}><i></i><span>${on ? 'オン' : 'オフ'}</span></button>`;
 const layoutSeg = (on: (k: Layout) => boolean, attr: string, id = '') =>
   `<div class="seg" ${id ? `id="${id}"` : ''} role="group" aria-label="並び">${(['lr', 'tb'] as Layout[])
     .map(
@@ -1120,11 +1135,11 @@ function showSuggest() {
           <select class="anglesel" aria-label="向き">${ANGLES.map((g) => `<option value="${g}" ${g === p.angle ? 'selected' : ''}>${ANGLE_LABEL[g]}</option>`).join('')}</select>
           ${kind === 'pair' ? layoutSeg((k) => p.layout === k, 'data-pl') : ''}
         </div>
-        <button class="preview" data-act="e" aria-label="位置・ぼかしを調整"></button>
+        <button class="preview" data-act="e" aria-label="調整（位置・ぼかし・色）を開く"></button>
         <div class="post-f">
-          <button class="ib sm" data-act="b" aria-label="術前の写真を選び直す"><b>B</b>${icon('swap', 16)}</button>
-          <button class="ib sm" data-act="a" aria-label="術後の写真を選び直す"><b>A</b>${icon('swap', 16)}</button>
-          <button class="ib sm cmp" data-act="c" aria-label="押している間、色補正なしで表示">${icon('compare', 20)}</button>
+          <button class="ib sm lab" data-act="b" aria-label="術前の写真を選び直す">${icon('swap', 15)}<span>術前</span></button>
+          <button class="ib sm lab" data-act="a" aria-label="術後の写真を選び直す">${icon('swap', 15)}<span>術後</span></button>
+          <button class="ib sm lab cmp" data-act="c" aria-label="押している間、色補正なしで表示">${icon('compare', 15)}<span>元の色</span></button>
           <span class="note diff">${diffNote(p)}</span>
           ${editParts(itemOfPair(p))
             .map((t, j) => `<button class="pill" data-act="e" data-part="${j}">${icon('sliders', 16)}${t ? t + 'を' : ''}調整</button>`)
@@ -1177,8 +1192,11 @@ function showSuggest() {
               act === 'b' ? '術前' : '術後',
               (s) => {
                 const w = act === 'b' ? 'before' : 'after';
+                const o = act === 'b' ? 'after' : 'before';
                 p[w] = newSide(s);
-                if (p.zoom) p.zoom[w] = newSide(s);
+                // 選び直したら、もう一方の手での位置・大きさも外して、自動の大きさ合わせからやり直す（ぼかしはそのまま）
+                p[o] = { ...p[o], adj: newSide(p[o].shot).adj };
+                if (p.zoom) (p.zoom[w] = newSide(s)), (p.zoom[o] = { ...p.zoom[o], adj: newSide(p.zoom[o].shot).adj });
                 drawList();
               },
             );
@@ -1268,7 +1286,7 @@ function showSingle() {
     const row = h(`<div class="chosen"></div>`);
     singles.forEach((s, i) => {
       const it: F.Item = { kind: 'single', side: s.side, angle: s.angle, label: rounds[s.round].label };
-      const c = h(`<div class="chosen-c"><button class="preview" aria-label="位置・ぼかしを調整"></button>
+      const c = h(`<div class="chosen-c"><button class="preview" aria-label="調整（位置・ぼかし・色）を開く"></button>
         <div class="chosen-f"><small>${esc(shortLabel(rounds[s.round]))}・${ANGLE_LABEL[s.angle]}</small>
           <button class="ib sm" data-x aria-label="外す">${icon('close', 16)}</button><button class="pill sm" data-e>${icon('sliders', 14)}調整</button></div></div>`);
       $('.preview', c).append(previewOf(it, 200));
@@ -1317,7 +1335,8 @@ function bestShot(r: Round, angle: Angle, ref?: Shot) {
   const same = r.shots.filter((s) => s.angle === angle);
   const list = same.length ? same : [];
   if (!list.length) return null;
-  return ref ? list.slice().sort((x, y) => poseDistance(x, ref) - poseDistance(y, ref))[0] : list[0];
+  const cost = (s: Shot) => (ref ? poseDistance(s, ref) : 0) + boardPenalty(s);
+  return list.slice().sort((x, y) => cost(x) - cost(y))[0];
 }
 function sheetAngles() {
   return ANGLES.filter((g) => rounds.filter((r) => r.shots.some((s) => s.angle === g)).length >= 2);
@@ -1448,7 +1467,7 @@ function showSheet() {
     );
   }
   R.append(
-    h(`<section class="card ctl"><div class="rowx"><span>${icon('text', 16)}時期の表記</span><button class="chip tgl" id="showlab" aria-pressed="${s.showLabels}">${s.showLabels ? '載せる' : '載せない'}</button></div></section>`),
+    h(`<section class="card ctl"><div class="rowx"><span>${icon('text', 16)}時期の表記</span>${toggle('showlab', s.showLabels)}</div></section>`),
   );
   app.append(
     h(`<div class="foot row2"><button class="btn" id="next" ${s.picks.length ? '' : 'disabled'}>仕上げへ ${icon('chev', 18)}</button>
@@ -1676,7 +1695,7 @@ async function showFinish() {
     );
   const drawPv = () => {
     pv.replaceChildren(previewOf(list[finIdx], 560));
-    pv.classList.toggle('transparent', fin.bg === 'transparent');
+    pv.classList.toggle('transparent', F.hasAlpha(fin));
   };
   drawPv();
   // ---- 各パネル ----
@@ -1687,8 +1706,9 @@ async function showFinish() {
     <div class="wh ${fin.size.preset === 'custom' ? '' : 'hidden'}"><label>幅<input id="sw" type="number" inputmode="numeric" min="100" max="4000" value="${fin.size.w}"></label>
     <span>×</span><label>高さ<input id="shh" type="number" inputmode="numeric" min="100" max="4000" value="${fin.size.h}"></label><span class="note">px</span></div>`;
   const posL: [LabelPos, string][] = [['auto', '自動'], ['top-left', '左上'], ['top-right', '右上'], ['bottom-left', '左下'], ['bottom-right', '右下']];
-  const labelPanel = `<div class="rowx"><span>BEFORE / AFTER を載せる</span><button class="chip tgl" id="labOn" aria-pressed="${fin.labels}">${fin.labels ? '載せる' : '載せない'}</button></div>
-    <div class="chips wrap">${F.LABEL_WORDS.map((w) => `<button class="chip ${fin.labelWord === w.id ? 'on' : ''}" data-lw="${w.id}">${esc(w.label)}</button>`).join('')}</div>
+  const nowAfter = rounds[afterIdx]?.label || 'AFTER';
+  const labelPanel = `<div class="rowx"><span>BEFORE / AFTER の表記</span>${toggle('labOn', fin.labels)}</div>
+    <div class="chips wrap">${F.LABEL_WORDS.map((w) => `<button class="chip ${fin.labelWord === w.id ? 'on' : ''}" data-lw="${w.id}">${esc(F.wordOf(w.id, 'BEFORE') + ' / ' + F.wordOf(w.id, nowAfter))}</button>`).join('')}</div>
     <div class="chips"><button class="chip ${fin.label.shape !== 'pill' ? 'on' : ''}" data-lshape="text">文字だけ</button><button class="chip ${fin.label.shape === 'pill' ? 'on' : ''}" data-lshape="pill">ラベル（角丸の地）</button></div>
     ${fin.label.shape === 'pill' ? `<div class="sublab">地の色</div>${swatches(fin.label.pillColor ?? '#111111', 'data-pillc')}` : ''}
     <label class="slrow">${icon('text', 16)}<span>大きさ</span><input type="range" id="labSize" min="0.5" max="2" step="0.05" value="${fin.label.scale}"><small>${Math.round(fin.label.scale * 100)}%</small></label>
@@ -1735,7 +1755,7 @@ async function showFinish() {
     <div class="chips"><button class="chip ${fin.mask !== 'mosaic' ? 'on' : ''}" data-mask="ellipse">目ごとのぼかし</button><button class="chip ${fin.mask === 'mosaic' ? 'on' : ''}" data-mask="mosaic">四角いモザイク</button></div>
     <p class="note">目隠しを入れるかどうか・楕円の大きさと縦横比は、調整の画面の「目元」で決めます。</p>`;
   const divPanel = `<label class="slrow">${icon('lr', 16)}<span>写真の隙間</span><input type="range" id="gap" min="0" max="48" step="1" value="${fin.divider.gap}"><small>${fin.divider.gap}px</small></label>
-    ${fin.divider.gap ? `<div class="sublab">隙間の色</div>${swatches(fin.divider.color, 'data-gapc')}` : ''}
+    ${fin.divider.gap ? `<div class="sublab">隙間の色</div>${swatches(fin.divider.color, 'data-gapc')}<div class="chips"><button class="chip ${fin.divider.color === 'transparent' ? 'on' : ''}" data-gapc="transparent" aria-pressed="${fin.divider.color === 'transparent'}">透過（PNG）</button></div><p class="note">透過にすると隙間だけ透明になり、PNG で書き出します。</p>` : ''}
     <div class="rowx"><span>間に矢印（▶）</span><button class="chip tgl" id="arrOn" aria-pressed="${fin.divider.arrow}">${fin.divider.arrow ? '入れる' : '入れない'}</button></div>
     ${fin.divider.arrow ? `<div class="sublab">矢印の色</div>${swatches(fin.divider.arrowColor, 'data-arrc')}` : ''}
     ${kind === 'stack' ? `<p class="note">2段組みの上下の段の間も、この隙間になります。</p>` : ''}`;
@@ -1752,7 +1772,7 @@ async function showFinish() {
     ${hd.band || hd.style === 'box' ? `<div class="sublab">${hd.band ? '帯' : '箱'}の色</div>${swatches(hd.bandColor, 'data-hbc')}` : ''}
     ${hd.band ? `<label class="slrow">${icon('band', 16)}<span>帯の高さ</span><input type="range" id="hbr" min="0.08" max="0.3" step="0.01" value="${hd.bandRatio}"><small>${Math.round(hd.bandRatio * 100)}%</small></label>` : ''}
     <div class="chips">${F.FONTS.map((f) => `<button class="chip ${hd.font === f.css ? 'on' : ''}" data-hfont="${f.id}" style="font-family:${f.css.replace(/"/g, '&quot;')}">${f.label}</button>`).join('')}</div>
-    ${kind === 'reel' ? `<div class="rowx"><span>小さい比較ペアを載せる</span><button class="chip tgl" id="inset" aria-pressed="${reelInsetOn}">${reelInsetOn ? '載せる' : '載せない'}</button></div>` : ''}`;
+    ${kind === 'reel' ? `<div class="rowx"><span>小さい比較ペアを載せる</span>${toggle('inset', reelInsetOn)}</div>` : ''}`;
   const tagCands = [...new Set(procRows().map((r) => r.name).filter(Boolean))];
   const tagsPanel = `<textarea id="tagsIn" rows="2" placeholder="術式名などを、改行か「、」で区切って" aria-label="タグ">${esc(fin.tags.items.join('\n'))}</textarea>
     ${tagCands.length ? `<div class="chips wrap cand">${tagCands.map((c, k) => `<button class="chip sm" data-tgc="${k}">${fin.tags.items.includes(c) ? icon('check', 12) : icon('plus', 12)}${esc(c)}</button>`).join('')}</div>` : ''}
@@ -1760,7 +1780,7 @@ async function showFinish() {
     ${swatches(fin.tags.color, 'data-tgcol')}
     <label class="slrow">${icon('type', 16)}<span>大きさ</span><input type="range" id="tgsz" min="1.6" max="4" step="0.1" value="${fin.tags.size}"><small>${fin.tags.size}</small></label>`;
   const dr = PF.activeDoctor();
-  const doctorPanel = `<div class="rowx"><span>医師の宣材を載せる</span><button class="chip tgl" id="docOn" aria-pressed="${fin.doctor.on}" ${dr ? '' : 'disabled'}>${fin.doctor.on ? '載せる' : '載せない'}</button></div>
+  const doctorPanel = `<div class="rowx"><span>医師の宣材を載せる</span>${toggle('docOn', fin.doctor.on, !dr)}</div>
     ${
       dr
         ? `<p class="note">${esc(dr.title ? dr.title + ' ' : '')}${esc(dr.name)}${dr.photo ? '' : '（宣材写真なし。名前だけ載せます）'}</p>
@@ -1810,6 +1830,14 @@ async function showFinish() {
       $$('.finp').forEach((x) => x.classList.toggle('on', x.dataset.p === finTab));
     };
   });
+  {
+    // タブが横にはみ出すとき：選んでいるタブを見える位置に出し、右端に続きがあることを示す（最後まで送ったら消す）
+    const bar = $('.fintabs');
+    const more = () => bar.classList.toggle('more', bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 4);
+    $('.fintab.on', bar)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    bar.addEventListener('scroll', more, { passive: true });
+    requestAnimationFrame(more);
+  }
   $$<HTMLElement>('.finp').forEach((p) => p.addEventListener('pointerdown', () => (finTab = p.dataset.p!)));
   const bindColor = (attr: string, set: (c: string) => void) => {
     $$<HTMLButtonElement>(`[${attr}]`).forEach((b) => (b.onclick = () => (set(b.getAttribute(attr)!), update())));
@@ -2083,7 +2111,7 @@ async function doExport() {
     usedNames.set(stem, k);
     return k > 1 ? `${stem}_${k}` : stem;
   };
-  const type = fin.bg === 'transparent' ? 'image/png' : 'image/jpeg';
+  const type = F.hasAlpha(fin) ? 'image/png' : 'image/jpeg';
   const ext = type === 'image/png' ? 'png' : 'jpg';
   const files: { file: File; prev: HTMLCanvasElement }[] = [];
   const used = [...new Set(list.flatMap(shotsOf))];
@@ -2189,7 +2217,7 @@ function showExport(files: { file: File; prev: HTMLCanvasElement }[]) {
   app.replaceChildren(h(topBar(backBtn('仕上げに戻る'), '書き出し')), h(prog(5)));
   app.append(
     h(`<section class="card exsum"><span>${icon('layers', 16)}${esc(finFrom?.name ?? 'カスタム')}</span><span class="note mono">${files.length}枚 · ${fin.size.w}×${fin.size.h} · ${
-      fin.bg === 'transparent' ? 'PNG' : 'JPEG'
+      F.hasAlpha(fin) ? 'PNG' : 'JPEG'
     }</span></section>`),
   );
   const list = h(`<div class="list files"></div>`);
@@ -2827,6 +2855,12 @@ dbx
   .then(() => showTop())
   .catch((e) => showTop(String(e.message ?? e)));
 
+// ご意見ボタン（どの画面の見出しにもある）
+document.addEventListener('click', (e) => {
+  if ((e.target as Element).closest?.('[data-fb]')) openFeedback(screen, toast);
+});
+void flushFeedback();
+addEventListener('online', () => void flushFeedback());
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register(BASE + 'sw.js').catch(console.error);
 }

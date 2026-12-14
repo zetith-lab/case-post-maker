@@ -59,6 +59,42 @@ export interface Shot {
   angle: Angle;
 }
 
+/**
+ * 記録ボード（手書きの白い板）を持っているか。
+ * 顎より下・顔の幅の左右2倍の範囲で、白っぽい画素（明るく色の薄い所）の割合を見る。
+ * 黒幕・黒い服の撮影が前提。白い服でも当たることがあるが、外すのではなく選ぶ順を後ろにするだけ。
+ */
+const boardCache = new WeakMap<Shot, boolean>();
+export function hasBoard(s: Shot): boolean {
+  const hit = boardCache.get(s);
+  if (hit !== undefined) return hit;
+  const { photo, a } = s;
+  let res = false;
+  if (a.faceFound && a.chin < photo.height * 0.85) {
+    const faceH = Math.max(1, a.chin - a.top);
+    const y0 = Math.round(a.chin + faceH * 0.15);
+    const y1 = photo.height;
+    const x0 = Math.max(0, Math.round(a.cx - a.faceW * 2));
+    const x1 = Math.min(photo.width, Math.round(a.cx + a.faceW * 2));
+    if (y1 - y0 > 8 && x1 - x0 > 8) {
+      const d = photo.getContext('2d')!.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+      let white = 0, n = 0;
+      for (let i = 0; i < d.length; i += 16) {
+        const r = d[i], g = d[i + 1], b = d[i + 2];
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        if (mn > 185 && mx - mn < 30) white++;
+        n++;
+      }
+      res = n > 0 && white / n > 0.12;
+    }
+  }
+  boardCache.set(s, res);
+  return res;
+}
+/** 記録ボード入りの写真を選ぶ順で後ろにするための足し点 */
+const BOARD_PENALTY = 1000;
+export const boardPenalty = (s: Shot) => (hasBoard(s) ? BOARD_PENALTY : 0);
+
 /** 2枚の向きの近さ（小さいほど近い） */
 export function poseDistance(p: Shot, q: Shot) {
   return Math.abs(p.a.yaw - q.a.yaw) + Math.abs(p.a.pitch - q.a.pitch) * 0.7;
@@ -91,7 +127,7 @@ export function makePairs(before: Shot[], after: Shot[]): Pair[] {
   for (const a of after) {
     for (const b of before) {
       if (group(b.angle) !== group(a.angle)) continue;
-      opts.push({ angle: a.angle, b, a, d: poseDistance(b, a) });
+      opts.push({ angle: a.angle, b, a, d: poseDistance(b, a) + boardPenalty(a) + boardPenalty(b) });
     }
   }
   opts.sort((x, y) => x.d - y.d);
@@ -106,8 +142,8 @@ export function makePairs(before: Shot[], after: Shot[]): Pair[] {
       angle: g,
       before: o.b,
       after: o.a,
-      beforeCands: before.filter((s) => group(s.angle) === side).sort((x, y) => poseDistance(x, o.a) - poseDistance(y, o.a)),
-      afterCands: after.filter((s) => s.angle === g),
+      beforeCands: before.filter((s) => group(s.angle) === side).sort((x, y) => poseDistance(x, o.a) + boardPenalty(x) - poseDistance(y, o.a) - boardPenalty(y)),
+      afterCands: after.filter((s) => s.angle === g).sort((x, y) => boardPenalty(x) - boardPenalty(y)),
     };
   });
 }
