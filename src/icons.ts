@@ -35,6 +35,7 @@ const P: Record<string, string> = {
   compare: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 2v20"/><path d="M5.5 4H12v16H5.5A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4z" fill="currentColor" opacity=".3" stroke="none"/>',
   wand: '<path d="M4 20L15 9"/><path d="M13 7l4 4"/><path d="M18 2.5l.9 1.8 1.8.9-1.8.9L18 7.9l-.9-1.8-1.8-.9 1.8-.9z" fill="currentColor"/>',
   sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  msg: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',

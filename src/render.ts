@@ -81,7 +81,7 @@ export interface Options {
   blurStrength: number;
   blurSize: number;
   blackBg: boolean;
-  colorMatch: number; // 0〜1
+  colorMatch: number; // 0〜2（1 で肌の色がそろう。1 より大きいと暗い方をさらに寄せる）
   labels: boolean;
   afterLabel: string; // 例: 'AFTER 6M'
   // ---- 以下は今後の機能用（省略時は今までと同じ見た目） ----
@@ -187,8 +187,10 @@ const ALIGN_IDX = [33, 133, 362, 263, 168, 6, 197, 1, 2, 98, 327, 61, 291, 13, 1
 const lmPt = (a: Analysis, i: number): P => ({ x: a.lm![i * 2], y: a.lm![i * 2 + 1] });
 
 /** 術後（src）を術前（dst）に重ねる変換。特徴点が足りなければ null */
+/** これより顔の向きが違う写真どうしは、顔の点で重ねると大きさがずれるので重ねない（それぞれ頭の高さでそろえる） */
+const ALIGN_MAX_YAW = 15;
 export function alignMatrix(src: Analysis, dst: Analysis): Mat | null {
-  if (src.lm && dst.lm) return similarity(ALIGN_IDX.map((i) => lmPt(src, i)), ALIGN_IDX.map((i) => lmPt(dst, i)));
+  if (src.lm && dst.lm && Math.abs(src.yaw - dst.yaw) <= ALIGN_MAX_YAW) return similarity(ALIGN_IDX.map((i) => lmPt(src, i)), ALIGN_IDX.map((i) => lmPt(dst, i)));
   // 片方でも顔ランドマークが取れない: 顔検出の6点は横顔では不正確で大きさがずれるため、重ね合わせはしない
   // （それぞれ頭の高さ（頭頂部〜顎先）で大きさをそろえる）
   return null;
@@ -313,6 +315,35 @@ function adjMatrix(adj: Adjust, CW: number, CH: number): Mat {
  *  術後: 術後の手動調整 ∘ 術前の手動調整 ∘ 術前の基本の配置 ∘ 術後→術前の重ね合わせ
  *  （術前を動かすと術後も一緒に動き、重ね合わせが崩れない）
  */
+/** 人物が元写真の左右の端にかかっているか（髪や肩が写真の枠で切れている） */
+function touchesEdge(a: Analysis, side: 'l' | 'r'): boolean {
+  const { mask, maskW, maskH } = a;
+  if (!mask || !maskW || !maskH) return false;
+  const x = side === 'l' ? 1 : maskW - 2;
+  let hit = 0;
+  // 下の 15%（肩・服）は除き、頭のあたりで見る
+  const y1 = Math.floor(maskH * 0.85);
+  for (let y = 0; y < y1; y++) if (mask[y * maskW + x] > 128) hit++;
+  return hit > y1 * 0.03;
+}
+/**
+ * 元写真の左右の端で人物が切れているのに、その端がマスの内側に来ると、髪が四角く切れて黒地に浮いて見える。
+ * そのときは写真を横にずらして、写真の端をマスの端にそろえる（大きさ・高さは変えない）。
+ */
+function edgeFit(a: Analysis, M: Mat, CW: number, CH: number): Mat {
+  const xs = [apply(M, 0, 0).x, apply(M, 0, a.h).x, apply(M, a.w, 0).x, apply(M, a.w, a.h).x];
+  const left = Math.max(...[xs[0], xs[1]]), right = Math.min(...[xs[2], xs[3]]);
+  const lo = Math.min(left, right), hi = Math.max(left, right);
+  // 写真がマスより狭いときも、切れている側をマスの端にそろえる（反対側は黒幕なので、空いても目立たない）
+  const flip = left > right; // 左右反転していたら端が入れ替わる
+  const tl = touchesEdge(a, flip ? 'r' : 'l'), tr = touchesEdge(a, flip ? 'l' : 'r');
+  let dx = 0;
+  if (tr && !tl && hi < CW) dx = CW - hi;
+  else if (tl && !tr && lo > 0) dx = -lo;
+  void CH;
+  return dx ? mul(T(dx, 0), M) : M;
+}
+
 export function sideMatrix(
   p: PairState,
   which: 'before' | 'after',
@@ -324,10 +355,10 @@ export function sideMatrix(
   // 自動の位置合わせ（術後を術前の顔に重ねる）までは共通。手での調整は写真ごとに独立（ほかの写真は動かない）
   const b = p.before, a = p.after;
   const base = p.part ? partMatrix(b.shot.a, p.part, CW, CH) ?? baseMatrix(b.shot.a, p.angle, layout, CW, CH, angleScale) : baseMatrix(b.shot.a, p.angle, layout, CW, CH, angleScale);
-  if (which === 'before') return mul(adjMatrix(b.adj[layout], CW, CH), base);
+  if (which === 'before') return mul(adjMatrix(b.adj[layout], CW, CH), p.part ? base : edgeFit(b.shot.a, base, CW, CH));
   const al = alignMatrix(a.shot.a, b.shot.a);
   const own = al ? mul(base, al) : p.part ? partMatrix(a.shot.a, p.part, CW, CH) ?? baseMatrix(a.shot.a, p.angle, layout, CW, CH, angleScale) : baseMatrix(a.shot.a, p.angle, layout, CW, CH, angleScale);
-  return mul(adjMatrix(a.adj[layout], CW, CH), own);
+  return mul(adjMatrix(a.adj[layout], CW, CH), p.part ? own : edgeFit(a.shot.a, own, CW, CH));
 }
 
 /**
@@ -472,6 +503,20 @@ export function renderSide(
   c.setTransform(M[0] * f, M[1] * f, M[2] * f, M[3] * f, M[4], M[5]);
   c.drawImage(src, 0, 0);
   c.setTransform(1, 0, 0, 1, 0, 0);
+  // 写真の下端がマスの内側に来ると、首や肩が横一直線に切れて見えるので、下端を黒になじませる
+  if (!opt.transparent) {
+    const yb = Math.min(apply(M, 0, a.h).y, apply(M, a.w, a.h).y);
+    if (yb < CH - 1) {
+      const fade = Math.max(8, a.h * s * 0.1);
+      const gr = c.createLinearGradient(0, yb - fade, 0, yb);
+      gr.addColorStop(0, 'rgba(0,0,0,0)');
+      gr.addColorStop(1, 'rgba(0,0,0,1)');
+      c.fillStyle = gr;
+      c.fillRect(0, yb - fade, CW, fade + 1);
+      c.fillStyle = '#000';
+      c.fillRect(0, yb, CW, CH - yb);
+    }
+  }
 
   const lvl = Math.min(1, Math.max(0, opt.blackLevel ?? 1));
   const cut = (opt.blackBg && lvl > 0) || !!opt.transparent;

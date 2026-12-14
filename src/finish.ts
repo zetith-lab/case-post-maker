@@ -486,6 +486,13 @@ export function cellXfer(cells: Side[], i: number, strength: number) {
  * 枠線: 外まわりと、写真どうしの境目を同じ太さの線で描く
  * （マスごとに枠を描くと、隣り合うマスの線が2本重なって境目だけ太くなるため、合成したあとに1回で描く）
  */
+/** 写真の隙間を透明にするか（隙間の色に「透過」を選んだとき） */
+export const gapClear = (f: FinishSettings) => f.divider.gap > 0 && f.divider.color === 'transparent';
+/** 透明な部分がある（PNG で書き出す）か */
+export const hasAlpha = (f: FinishSettings) => f.bg === 'transparent' || gapClear(f);
+/** 隙間を色で塗るか */
+const gapFill = (f: FinishSettings) => f.divider.gap > 0 && !hasAlpha(f);
+
 function drawGrid(g: CanvasRenderingContext2D, x0: number, y0: number, cols: number, rows: number, cw: number, ch: number, gap: number, border: { width: number; color: string }, scale: number) {
   const w = border.width * scale;
   if (w <= 0) return;
@@ -549,7 +556,7 @@ function drawCells(
 ) {
   const gap = f.divider.gap * scale;
   const cw = Math.round(CW * scale), ch = Math.round(CH * scale);
-  if (gap > 0 && f.bg !== 'transparent') {
+  if (gapFill(f)) {
     g.fillStyle = f.divider.color;
     g.fillRect(x0, y0, cw * cols + gap * (cols - 1), ch * rows + gap * (rows - 1));
   }
@@ -608,7 +615,7 @@ function renderContent(item: Item, f: FinishSettings, b: Base, scale: number, pa
     }
     case 'stack': {
       const geo = stackRowsGeom(item, f);
-      if (f.divider.gap > 0 && f.bg !== 'transparent') {
+      if (gapFill(f)) {
         g.fillStyle = f.divider.color;
         g.fillRect(0, 0, W, H);
       }
@@ -639,7 +646,7 @@ function renderContent(item: Item, f: FinishSettings, b: Base, scale: number, pa
       return out;
     }
     case 'multi': {
-      if (f.bg !== 'transparent') {
+      if (!hasAlpha(f)) {
         g.fillStyle = f.divider.gap > 0 ? f.divider.color : '#000';
         g.fillRect(0, 0, W, H);
       }
@@ -860,7 +867,7 @@ function decorate(content: HTMLCanvasElement, item: Item, f: FinishSettings, b: 
   const C = contentSize(f);
   const topH = Math.round(C.topH * scale);
   const bandH = Math.round(C.bandH * scale);
-  if (f.bg !== 'transparent') {
+  if (!hasAlpha(f)) {
     g.fillStyle = '#000';
     g.fillRect(0, 0, W, H);
   }
