@@ -5,7 +5,7 @@
  */
 import './style.css';
 import { analyze, loadModels, rotated, uprightRotation } from './detect';
-import { ANGLES, ANGLE_LABEL, boardPenalty, classify, hasBoard, makePairs, poseDistance, type Angle, type Shot } from './classify';
+import { ANGLES, ANGLE_LABEL, SKIP_LABEL, boardPenalty, classify, hasBoard, makePairs, poseDistance, shotLabel, type Angle, type Shot } from './classify';
 import { PART_LABEL, newSide, type Layout, type PairState, type Part, type Side } from './render';
 import { PROGRESS_OPTIONS, buildPrompt, progressText, type Progress, type PromptInput } from './prompt';
 import { loadSettings, saveSettings } from './settings';
@@ -197,6 +197,8 @@ function roundLabel(name: string, isBefore: boolean) {
   return `AFTER ${n.toUpperCase()}`;
 }
 const shortLabel = (r: Round) => (r.isBefore ? 'BEFORE' : r.label.replace(/^AFTER /, ''));
+/** 分類が「該当なし」でない写真（自動で選ぶ候補） */
+const usable = (list: Shot[]) => list.filter((s) => !s.skip);
 const beforeIdx = () => Math.max(0, rounds.findIndex((r) => r.isBefore && r.shots.length));
 const afterRounds = () => rounds.map((r, i) => ({ r, i })).filter((x) => !x.r.isBefore && x.r.shots.length);
 
@@ -263,7 +265,10 @@ async function analyzeInto(round: Round, files: File[], fetchFull: ((() => Promi
       const rot = uprightRotation(photo);
       if (rot) photo = rotated(photo, rot);
       const a = analyze(photo);
-      round.shots.push({ id: `s${++seq}`, name: file.name, file, fetchFull: fetchFull[i], photo, rot, a, angle: classify(a) });
+      const sh: Shot = { id: `s${++seq}`, name: file.name, file, fetchFull: fetchFull[i], photo, rot, a, angle: classify(a) };
+      // 記録ボードを持った写真は、最初から「該当なし」にしておく（分類を直す で戻せる）
+      sh.skip = hasBoard(sh);
+      round.shots.push(sh);
     } catch (e) {
       console.error(file.name, e);
     }
@@ -749,9 +754,10 @@ function showLocal() {
   }
   const count = (list: Shot[]) => {
     const by = new Map<Angle, number>();
-    for (const s of list) by.set(s.angle, (by.get(s.angle) ?? 0) + 1);
+    for (const s of list) if (!s.skip) by.set(s.angle, (by.get(s.angle) ?? 0) + 1);
     return ANGLES.filter((a) => by.get(a))
       .map((a) => `${ANGLE_LABEL[a]} ${by.get(a)}`)
+      .concat(list.some((s) => s.skip) ? [`${SKIP_LABEL} ${list.filter((s) => s.skip).length}`] : [])
       .join('・');
   };
   app.replaceChildren(h(topBar(backBtn('TOP へ'), '端末の写真から作る')), h(prog(0)));
@@ -1034,7 +1040,7 @@ function buildPairs() {
   // 縦長すぎる出力（ストーリーズなど）は上下、それ以外は左右に並べる
   const C = F.contentSize(fin);
   const lay: Layout = C.w / C.h < 0.7 ? 'tb' : 'lr';
-  pairs = makePairs(rounds[beforeIdx()].shots, rounds[afterIdx].shots).map((p) => ({
+  pairs = makePairs(usable(rounds[beforeIdx()].shots), usable(rounds[afterIdx].shots)).map((p) => ({
     angle: p.angle,
     before: newSide(p.before),
     after: newSide(p.after),
@@ -1190,6 +1196,7 @@ function showSuggest() {
               p[act === 'b' ? 'before' : 'after'].shot,
               p.angle,
               act === 'b' ? '術前' : '術後',
+              { shot: p[act === 'b' ? 'after' : 'before'].shot, label: act === 'b' ? '術後' : '術前' },
               (s) => {
                 const w = act === 'b' ? 'before' : 'after';
                 const o = act === 'b' ? 'after' : 'before';
@@ -1214,11 +1221,13 @@ function showSuggest() {
       const fix = h(`<details class="card fix"><summary>${icon('photos', 18)}分類を直す<span class="note">ペアに使っていない写真 ${unpaired.length} 枚</span></summary></details>`);
       unpaired.forEach(([lab, s]) => {
         const row = h(`<div class="fixrow"><span class="badge sm">${lab}</span><select aria-label="向き">${ANGLES.map(
-          (g) => `<option value="${g}" ${g === s.angle ? 'selected' : ''}>${ANGLE_LABEL[g]}</option>`,
-        ).join('')}</select></div>`);
+          (g) => `<option value="${g}" ${!s.skip && g === s.angle ? 'selected' : ''}>${ANGLE_LABEL[g]}</option>`,
+        ).join('')}<option value="skip" ${s.skip ? 'selected' : ''}>${SKIP_LABEL}（使わない）</option></select></div>`);
         row.prepend(thumb(s, 56));
         $<HTMLSelectElement>('select', row).onchange = (e) => {
-          s.angle = (e.target as HTMLSelectElement).value as Angle;
+          const v = (e.target as HTMLSelectElement).value;
+          s.skip = v === 'skip';
+          if (!s.skip) s.angle = v as Angle;
           const keep = pairs;
           buildPairs();
           for (const p of pairs) {
@@ -1253,19 +1262,91 @@ function showSuggest() {
 }
 
 /** 候補（同じ向きを先頭に）から選び直す */
-function chooseShot(list: Shot[], cur: Shot, angle: Angle, title: string, done: (s: Shot) => void) {
-  const sorted = list.slice().sort((x, y) => (x.angle === angle ? 0 : 1) - (y.angle === angle ? 0 : 1) || poseDistance(x, cur) - poseDistance(y, cur));
+/**
+ * 候補の写真を大きく見る。比べる相手（ペアのもう一方）を左に、候補を右に並べ、前後の候補に送れる。
+ * 「この写真にする」で決める。
+ */
+function viewShots(list: Shot[], start: number, o: { cur: Shot; title: string; ref?: { shot: Shot; label: string }; onPick: (s: Shot) => void }) {
+  let i = start;
+  const ov = h(`<div class="overlay viewer" role="dialog" aria-label="${o.title}の候補を大きく見る">
+    <div class="vw-top"><button class="ib" data-v="close" aria-label="候補の一覧に戻る">${icon('left')}</button><b class="vw-t"></b><span class="note vw-n"></span></div>
+    <div class="vw-stage">${o.ref ? '<figure class="vw-ref"><figcaption></figcaption></figure>' : ''}<figure class="vw-cand"><figcaption></figcaption></figure></div>
+    <div class="vw-foot">
+      <button class="btn ghost" data-v="prev" aria-label="前の候補">${icon('left', 18)}前</button>
+      <button class="btn" data-v="pick"></button>
+      <button class="btn ghost" data-v="next" aria-label="次の候補">次${icon('right', 18)}</button></div></div>`);
+  const fig = (sel: string, sh: Shot, cap: string) => {
+    const f = $(sel, ov);
+    f.querySelector('canvas')?.remove();
+    f.prepend(thumb(sh, 1200));
+    f.querySelector('figcaption')!.textContent = cap;
+  };
+  if (o.ref) fig('.vw-ref', o.ref.shot, `比べる相手：${o.ref.label}（${shotLabel(o.ref.shot)}）`);
+  const draw = () => {
+    const sh = list[i];
+    const d = o.ref ? Math.round(Math.abs(sh.a.yaw - o.ref.shot.a.yaw) + Math.abs(sh.a.pitch - o.ref.shot.a.pitch)) : null;
+    fig('.vw-cand', sh, `${o.title}の候補：${shotLabel(sh)}${d !== null ? `・向きの差 ${d}°` : ''}${sh === o.cur ? '（いま使っている写真）' : ''}`);
+    $('.vw-t', ov).textContent = `${o.title}の候補`;
+    $('.vw-n', ov).textContent = `${i + 1} / ${list.length}`;
+    const pick = $<HTMLButtonElement>('[data-v="pick"]', ov);
+    pick.disabled = sh === o.cur;
+    pick.innerHTML = sh === o.cur ? 'いま使っている写真' : `${icon('check', 18)}この写真にする`;
+    $<HTMLButtonElement>('[data-v="prev"]', ov).disabled = i === 0;
+    $<HTMLButtonElement>('[data-v="next"]', ov).disabled = i === list.length - 1;
+  };
+  const go = (d: number) => {
+    const n = i + d;
+    if (n < 0 || n >= list.length) return;
+    i = n;
+    draw();
+  };
+  const close = () => (ov.remove(), document.removeEventListener('keydown', key));
+  const key = (e: KeyboardEvent) => {
+    if (e.key === 'ArrowLeft') go(-1);
+    else if (e.key === 'ArrowRight') go(1);
+    else if (e.key === 'Escape') close();
+  };
+  document.addEventListener('keydown', key);
+  $('[data-v="close"]', ov).onclick = close;
+  $('[data-v="prev"]', ov).onclick = () => go(-1);
+  $('[data-v="next"]', ov).onclick = () => go(1);
+  $('[data-v="pick"]', ov).onclick = () => {
+    close();
+    o.onPick(list[i]);
+  };
+  // 左右にスワイプで前後の候補へ
+  let sx: number | null = null;
+  const stage = $('.vw-stage', ov);
+  stage.addEventListener('pointerdown', (e) => (sx = e.clientX));
+  stage.addEventListener('pointerup', (e) => {
+    if (sx !== null && Math.abs(e.clientX - sx) > 50) go(e.clientX < sx ? 1 : -1);
+    sx = null;
+  });
+  draw();
+  document.body.append(ov);
+}
+
+function chooseShot(list: Shot[], cur: Shot, angle: Angle, title: string, ref: { shot: Shot; label: string } | undefined, done: (s: Shot) => void) {
+  const rank = (s: Shot) => (s.skip ? 2 : s.angle === angle ? 0 : 1);
+  const sorted = list.slice().sort((x, y) => rank(x) - rank(y) || poseDistance(x, cur) - poseDistance(y, cur));
   const ov = h(`<div class="overlay sheet-wrap"><div class="sheet" role="dialog" aria-label="${title}の候補">
-    <div class="grab"></div><div class="sheet-h"><b>${title}の候補</b><span class="note">${ANGLE_LABEL[angle]}を先頭に</span>
+    <div class="grab"></div><div class="sheet-h"><b>${title}の候補</b><span class="note">${ANGLE_LABEL[angle]}を先頭に・押すと大きく見られます</span>
     <button class="ib" id="close" aria-label="閉じる">${icon('close')}</button></div><div class="pickgrid"></div></div></div>`);
   const grid = $('.pickgrid', ov);
   for (const s of sorted) {
-    const b = h(`<button class="pick ${cur === s ? 'on' : ''}"><span>${ANGLE_LABEL[s.angle]}</span></button>`);
-    b.prepend(thumb(s, 160));
-    b.onclick = () => {
-      ov.remove();
-      done(s);
-    };
+    const b = h(`<button class="pick ${cur === s ? 'on' : ''}" aria-label="${shotLabel(s)}の写真を大きく見る"><span>${shotLabel(s)}</span><i class="zoomhint">${icon('zoom', 14)}</i></button>`);
+    b.prepend(thumb(s, 240));
+    // 押すと大きく見る（そこで「この写真にする」）
+    b.onclick = () =>
+      viewShots(sorted, sorted.indexOf(s), {
+        cur,
+        title,
+        ref,
+        onPick: (x) => {
+          ov.remove();
+          done(x);
+        },
+      });
     grid.append(b);
   }
   $('#close', ov).onclick = () => ov.remove();
@@ -1308,9 +1389,9 @@ function showSingle() {
   );
   const grid = h(`<div class="pickgrid big"></div>`);
   const r = rounds[singleRound];
-  ANGLES.flatMap((g) => r.shots.filter((s) => s.angle === g)).forEach((s) => {
+  [...ANGLES.flatMap((g) => usable(r.shots).filter((s) => s.angle === g)), ...r.shots.filter((s) => s.skip)].forEach((s) => {
     const picked = singles.some((x) => x.side.shot === s);
-    const b = h(`<button class="pick ${picked ? 'on' : ''}" aria-pressed="${picked}"><span>${ANGLE_LABEL[s.angle]}</span><i class="pk">${icon('check', 12)}</i></button>`);
+    const b = h(`<button class="pick ${picked ? 'on' : ''}" aria-pressed="${picked}"><span>${shotLabel(s)}</span><i class="pk">${icon('check', 12)}</i></button>`);
     b.prepend(thumb(s, 200));
     b.onclick = () => {
       const i = singles.findIndex((x) => x.side.shot === s);
@@ -1332,14 +1413,14 @@ function showSingle() {
 // 経過シートの設定
 // =====================================================================
 function bestShot(r: Round, angle: Angle, ref?: Shot) {
-  const same = r.shots.filter((s) => s.angle === angle);
+  const same = usable(r.shots).filter((s) => s.angle === angle);
   const list = same.length ? same : [];
   if (!list.length) return null;
   const cost = (s: Shot) => (ref ? poseDistance(s, ref) : 0) + boardPenalty(s);
   return list.slice().sort((x, y) => cost(x) - cost(y))[0];
 }
 function sheetAngles() {
-  return ANGLES.filter((g) => rounds.filter((r) => r.shots.some((s) => s.angle === g)).length >= 2);
+  return ANGLES.filter((g) => rounds.filter((r) => usable(r.shots).some((s) => s.angle === g)).length >= 2);
 }
 function pickSheet(angle: Angle) {
   const picks: Sheet['picks'] = [];
@@ -1405,17 +1486,24 @@ function showSheet() {
   if (cur0) {
     const list = rounds[cur0.round].shots
       .slice()
-      .sort((x, y) => (x.angle === s.angle ? 0 : 1) - (y.angle === s.angle ? 0 : 1) || poseDistance(x, cur0.side.shot) - poseDistance(y, cur0.side.shot));
-    const cand = h(`<div class="cands"><div class="cands-h">${icon('swap', 14)}<b>${sheetSel + 1}番目のマス（${esc(shortLabel(rounds[cur0.round]))}）の写真</b><span class="note">タップで差し替え</span></div><div class="cands-row"></div></div>`);
+      .sort((x, y) => (x.skip ? 2 : x.angle === s.angle ? 0 : 1) - (y.skip ? 2 : y.angle === s.angle ? 0 : 1) || poseDistance(x, cur0.side.shot) - poseDistance(y, cur0.side.shot));
+    const cand = h(`<div class="cands"><div class="cands-h">${icon('swap', 14)}<b>${sheetSel + 1}番目のマス（${esc(shortLabel(rounds[cur0.round]))}）の写真</b><span class="note">押すと大きく見て差し替えられます</span></div><div class="cands-row"></div></div>`);
     const row = $('.cands-row', cand);
     for (const sh of list) {
-      const b = h(`<button class="pick ${sh === cur0.side.shot ? 'on' : ''}" aria-pressed="${sh === cur0.side.shot}"><span>${ANGLE_LABEL[sh.angle]}</span></button>`);
+      const b = h(`<button class="pick ${sh === cur0.side.shot ? 'on' : ''}" aria-pressed="${sh === cur0.side.shot}"><span>${shotLabel(sh)}</span></button>`);
       b.prepend(thumb(sh, 120));
-      b.onclick = () => {
-        if (sh === cur0.side.shot) return;
-        cur0.side = newSide(sh);
-        showSheet();
-      };
+      // 押すと大きく見る（となりのマスの写真と並べて比べ、「この写真にする」で差し替え）
+      const nb = s.picks[sheetSel === 0 ? 1 : sheetSel - 1];
+      b.onclick = () =>
+        viewShots(list, list.indexOf(sh), {
+          cur: cur0.side.shot,
+          title: `${sheetSel + 1}番目のマス`,
+          ref: nb ? { shot: nb.side.shot, label: `${(sheetSel === 0 ? 1 : sheetSel - 1) + 1}番目のマス` } : undefined,
+          onPick: (x) => {
+            cur0.side = newSide(x);
+            showSheet();
+          },
+        });
       row.append(b);
     }
     L.append(cand);
