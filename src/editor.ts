@@ -69,6 +69,9 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
   let sub: Sub = 'zoom';
   let selBlur = -1;
   let link = true;
+  /** 位置・大きさ・傾きを、選んだ写真だけでなく全部の写真に同じだけ反映する（任意。端末に覚えておく） */
+  const LINK_KEY = 'aligne-ed-link-v1';
+  let linkTf = N > 1 && localStorage.getItem(LINK_KEY) === '1';
   let onion = 0;
   let onionAlpha = 0.5;
   let raw = false;
@@ -79,6 +82,24 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
   const CH = Math.max(40, Math.round(ctx.CH * k));
   const tf = (w: Which) => cellMatrix(work, w, ctx.angle, layout, CW, CH, ctx.part);
   const adj = (w: Which = sel): Adjust => work[w].adj[layout];
+  /** いまの選んだ写真の値を覚える（一緒に動かすとき、変わった分を出すため） */
+  const was = () => ({ ...adj() });
+  /** 一緒に動かすとき: 選んだ写真が変わった分（移動・大きさの倍率・傾き）を、ほかの写真にも同じだけ足す */
+  const follow = (b: Adjust) => {
+    if (!linkTf) return;
+    const a = adj();
+    const r = a.zoom / (b.zoom || 1);
+    const dr = (a.rot ?? 0) - (b.rot ?? 0);
+    for (let w = 0; w < N; w++) {
+      if (w === sel) continue;
+      const o = adj(w);
+      o.dx += a.dx - b.dx;
+      o.dy += a.dy - b.dy;
+      o.zoom = clamp(o.zoom * r, 0.3, 6);
+      o.rot = clamp(Math.round(((o.rot ?? 0) + dr) * 10) / 10, -20, 20);
+    }
+    dirty.fill(true);
+  };
 
   // ---------- DOM ----------
   const el = document.createElement('div');
@@ -86,7 +107,7 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
   const cellHtml = (w: Which) => `<div class="ed-cell" data-w="${w}">
       <canvas width="${CW}" height="${CH}"></canvas>
       <svg viewBox="0 0 ${CW} ${CH}"></svg>
-      <span class="ed-tag sel">選択中</span></div>`;
+      <span class="ed-tag sel">選択中</span><span class="ed-tag fol">${icon('link', 12)}一緒に動く</span></div>`;
   const TW = ctx.CW * ctx.cols, TH = ctx.CH * ctx.rows;
   const ratio = TW / TH;
   const tabs = TABS.filter(([t]) => N > 1 || t !== 'onion');
@@ -113,6 +134,7 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
           <button class="ed-sub" data-sub="zoom" aria-label="拡大・縮小">${icon('zoom')}<span>大きさ</span><small data-v="zoom"></small></button>
           <button class="ed-sub" data-sub="rot" aria-label="傾き">${icon('rotate')}<span>傾き</span><small data-v="rot"></small></button>
         </div>
+        ${N > 1 ? `<label class="ed-chip ed-toggle ed-link"><input type="checkbox" data-c="linkTf"><span>${icon('link', 16)}${N === 2 ? '前後を一緒に動かす' : '全部のマスを一緒に動かす'}</span></label>` : ''}
         <div class="ed-dial" aria-label="左右にドラッグして調整。2回タップで元に戻す">
           <span class="ed-dial-v"></span><div class="ed-ticks"></div><div class="ed-mark"></div>
         </div>
@@ -254,11 +276,12 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
     q('.ed-nudge').hidden = sub !== 'move';
     q('.ed-dial-v').textContent = sub === 'move' ? '' : vals[sub];
     ticks.style.backgroundPositionX = `${sub === 'zoom' ? Math.log(a.zoom) * 300 : (a.rot ?? 0) * 20}px`;
-    q('.ed-who').textContent = N === 1 ? '' : labels[sel] ?? '';
+    q('.ed-who').textContent = N === 1 ? '' : linkTf ? `${labels[sel] ?? ''}（ほかも一緒に動く）` : labels[sel] ?? '';
     q<HTMLButtonElement>('[data-a="undo"]').disabled = hi === 0;
     q<HTMLButtonElement>('[data-a="redo"]').disabled = hi >= hist.length - 1;
     cells.forEach((c, w) => {
       c.box.classList.toggle('on', w === sel && N > 1);
+      c.box.classList.toggle('follow', linkTf && w !== sel && tab === 'tf');
     });
     qa('.ed-tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     qa('.ed-panel').forEach((s) => s.classList.toggle('on', s.dataset.p === tab));
@@ -367,11 +390,13 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
           e.ry = pinch.r[j].ry * r;
         }
       } else {
+        const b = was();
         adj().zoom = clamp(pinch.zoom * r, 0.3, 6);
         let da = t.ang - pinch.ang;
         if (da > 180) da -= 360;
         if (da < -180) da += 360;
         adj().rot = clamp(Math.round((pinch.rot + da) * 10) / 10, -20, 20);
+        follow(b);
       }
       moved = true;
       redraw(sel);
@@ -389,8 +414,10 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
         work[sel].blurs[j].cy += d.y;
       }
     } else {
+      const b = was();
       adj().dx += dx / CW;
       adj().dy += dy / CH;
+      follow(b);
     }
     redraw(sel);
   };
@@ -419,8 +446,10 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
     if (!dialStart) return;
     const dx = ev.clientX - dialStart.x;
     if (Math.abs(dx) > 2) moved = true;
+    const b = was();
     if (sub === 'zoom') adj().zoom = clamp(dialStart.v * Math.exp(dx * 0.003), 0.3, 6);
     else adj().rot = clamp(Math.round((dialStart.v + dx * 0.05) * 10) / 10, -20, 20);
+    follow(b);
     redraw(sel);
   };
   dial.onpointerup = dial.onpointercancel = () => {
@@ -429,8 +458,10 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
     const now = performance.now();
     // 2回タップで元の値に戻す
     if (!moved && now - lastTap < 350) {
+      const b = was();
       if (sub === 'zoom') adj().zoom = 1;
       else adj().rot = 0;
+      follow(b);
       lastTap = 0;
     } else lastTap = moved ? 0 : now;
     commit();
@@ -446,9 +477,11 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
       // 選んでいる項目をもう一度すばやく押すと、その値だけ元に戻す
       if (s === sub && now - subTap < 350) {
         const a = adj();
+        const b = was();
         if (s === 'move') (a.dx = 0), (a.dy = 0);
         else if (s === 'zoom') a.zoom = 1;
         else a.rot = 0;
+        follow(b);
         commit();
         subTap = 0;
       } else subTap = now;
@@ -459,8 +492,10 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
   qa<HTMLButtonElement>('[data-n]').forEach((b) => {
     b.onclick = () => {
       const [x, y] = b.dataset.n!.split(',').map(Number);
+      const w0 = was();
       adj().dx += x * 0.005;
       adj().dy += y * 0.005;
+      follow(w0);
       commit();
       redraw(sel);
     };
@@ -498,6 +533,15 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
     b.oncontextmenu = (e) => e.preventDefault();
   });
 
+  const linkIn = el.querySelector<HTMLInputElement>('[data-c="linkTf"]');
+  if (linkIn) {
+    linkIn.checked = linkTf;
+    linkIn.onchange = () => {
+      linkTf = linkIn.checked;
+      localStorage.setItem(LINK_KEY, linkTf ? '1' : '0');
+      redraw();
+    };
+  }
   q<HTMLInputElement>('[data-c="eyeOn"]').onchange = (e) => {
     blurOn = (e.target as HTMLInputElement).checked;
     redraw();

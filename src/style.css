@@ -639,3 +639,12 @@ body:has(.fintabs) .foot { background: var(--bg); padding-top: 10px; }
 @media (max-aspect-ratio: 3/4) {
   .vw-stage { flex-direction: column; }
 }
+
+/* 書き出し中の ✕（取り消し） */
+.overlay .box.has-x { position: relative; padding-top: 28px; }
+.overlay .box .box-x { position: absolute; top: 6px; right: 6px; }
+.overlay .box .note { margin-top: 10px; font-size: 12px; }
+/* 調整: 前後を一緒に動かす */
+.ed-link { align-self: flex-start; margin-top: 4px; font-size: 13px; }
+.ed-link span { display: inline-flex; align-items: center; gap: 6px; }
+.ed-link span svg { color: var(--ed-ac); }
