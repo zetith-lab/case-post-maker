@@ -679,16 +679,29 @@ async function showPatient(p: dbx.Patient) {
 
 async function loadRounds(p: dbx.Patient, sel: dbx.Session[], resume?: RS.Work) {
   const all = sel.flatMap((s) => s.files);
-  const ov = h(`<div class="overlay"><div class="box"><p id="msg">Dropbox から縮小版を取得中… 0 / ${all.length} 枚</p><div class="progress"><div></div></div></div></div>`);
+  const ov = h(`<div class="overlay"><div class="box has-x"><button class="ib box-x" id="xcancel" aria-label="読み込みを取り消す">${icon('close')}</button><p id="msg">Dropbox から縮小版を取得中… 0 / ${all.length} 枚</p><div class="progress"><div></div></div><p class="note">間違えたときは右上の ✕ で取り消せます</p></div></div>`);
   document.body.append(ov);
-  const msg = (t: string) => ($('#msg', ov).textContent = t);
+  // ✕ で取り消す（読み込みかけの写真は捨てて、撮影回を選ぶ画面に残る）
+  let cancelled = false;
+  $('#xcancel', ov).onclick = () => {
+    cancelled = true;
+    ov.remove();
+    toast('読み込みを取り消しました');
+  };
+  const check = () => {
+    if (cancelled) throw new Error('cancel');
+  };
+  const msg = (t: string) => (check(), ($('#msg', ov).textContent = t));
   let got: File[];
+  // 読み込みが終わるまでは、いまの作業（rounds）を置き換えない
+  let next: Round[] = [];
   try {
     // 分類・プレビューは縮小版で行い、元サイズは書き出す写真の分だけ後で取る
     const th = await dbx.thumbnails(
       all.map((e) => e.path),
       (n) => msg(`Dropbox から縮小版を取得中… ${n} / ${all.length} 枚`),
     );
+    check();
     got = [];
     for (const [i, f] of th.entries()) {
       if (f) got.push(f);
@@ -698,7 +711,7 @@ async function loadRounds(p: dbx.Patient, sel: dbx.Session[], resume?: RS.Work) 
       }
     }
     msg('向きを判定中…');
-    rounds = sel.map((s) => {
+    next = sel.map((s) => {
       const isB = dbx.isBefore(s);
       return { name: isB ? 'Before' : s.name, label: roundLabel(s.name, isB), isBefore: isB, shots: [] };
     });
@@ -707,14 +720,17 @@ async function loadRounds(p: dbx.Patient, sel: dbx.Session[], resume?: RS.Work) 
       const files = got.slice(k, k + s.files.length);
       const fetchers = s.files.map((e) => () => dbx.download(e.path));
       k += s.files.length;
-      await analyzeInto(rounds[ri], files, fetchers, () => msg(`向きを判定中… ${++done} / ${all.length} 枚`));
+      await analyzeInto(next[ri], files, fetchers, () => msg(`向きを判定中… ${++done} / ${all.length} 枚`));
     }
+    check();
   } catch (e) {
+    if (cancelled) return;
     ov.remove();
     alert(String((e as Error).message ?? e));
     return;
   }
   ov.remove();
+  rounds = next;
   patient = p;
   made = [];
   makeSel = null;
@@ -2160,9 +2176,21 @@ function schematic(f: F.FinishSettings, max: number) {
 // =====================================================================
 async function doExport() {
   const list = items();
-  const ov = h(`<div class="overlay"><div class="box"><p id="msg">高画質で書き出し中…</p><div class="progress"><div></div></div></div></div>`);
+  const ov = h(`<div class="overlay"><div class="box has-x"><button class="ib box-x" id="xcancel" aria-label="書き出しを取り消す">${icon('close')}</button><p id="msg">高画質で書き出し中…</p><div class="progress"><div></div></div><p class="note">間違えたときは右上の ✕ で取り消せます</p></div></div>`);
   document.body.append(ov);
+  // ✕ で取り消す（作りかけの画像は捨てて、仕上げの画面に残る）
+  let cancelled = false;
+  const CANCEL = new Error('cancel');
+  $('#xcancel', ov).onclick = () => {
+    cancelled = true;
+    ov.remove();
+    toast('書き出しを取り消しました');
+  };
+  const check = () => {
+    if (cancelled) throw CANCEL;
+  };
   await new Promise((r) => setTimeout(r, 60));
+  if (cancelled) return;
   // ファイル名: カルテ番号_時期_角度（例: 20964_Before→3M_正面.jpg / 20964_3M_斜め左.jpg / 20964_経過_正面.jpg）
   const ANGLE_FILE: Record<Angle, string> = { front: '正面', obliqueL: '斜め左', obliqueR: '斜め右', profileL: '横左', profileR: '横右', aori: 'あおり' };
   const safe = (s: string) => s.replace(/[\\/:*?"<>|\s]+/g, '-');
@@ -2206,13 +2234,17 @@ async function doExport() {
   try {
     await F.prepareLogo(BASE, fin.logo.shape);
     // Dropbox の写真は、書き出す分だけ元サイズをダウンロードする
-    await withFull(used, (t) => ($('#msg', ov).textContent = t), async () => {
+    check();
+    await withFull(used, (t) => (check(), ($('#msg', ov).textContent = t)), async () => {
     for (const [n, it] of list.entries()) {
+      check();
       $('#msg', ov).textContent = `高画質で書き出し中… ${n + 1} / ${list.length}`;
       await tick();
+      check();
       const outs = F.renderItem(it, fin, base(), 1);
       for (const [j, c] of outs.entries()) {
         const file = await toFile(c, `${nameOf(it, j)}.${ext}`, type);
+        check();
         const k = 96 / Math.max(c.width, c.height);
         const pv = document.createElement('canvas');
         pv.width = Math.round(c.width * k);
@@ -2223,11 +2255,13 @@ async function doExport() {
     }
     });
   } catch (e) {
+    if (cancelled) return;
     console.error(e);
     ov.remove();
     alert('書き出しに失敗しました。もう一度お試しください。');
     return;
   }
+  if (cancelled) return;
   ov.remove();
   const desc = `${list.length}件 · ${fin.size.w}×${fin.size.h}${finFrom ? ' · ' + finFrom.name : ''}`;
   made.unshift({ kind, desc, at: dateLabel(new Date().toISOString()) });
