@@ -326,24 +326,33 @@ function touchesEdge(a: Analysis, side: 'l' | 'r'): boolean {
   for (let y = 0; y < y1; y++) if (mask[y * maskW + x] > 128) hit++;
   return hit > y1 * 0.03;
 }
+/** 写真の左右の端が、マスの中のどこに来るか */
+function edgesX(a: Analysis, M: Mat) {
+  const l = (apply(M, 0, 0).x + apply(M, 0, a.h).x) / 2, r = (apply(M, a.w, 0).x + apply(M, a.w, a.h).x) / 2;
+  return { lo: Math.min(l, r), hi: Math.max(l, r), flip: l > r };
+}
+/** 切れている端を隠すために、顔を横へずらしてよい量（マスの幅に対する割合）。これより動かすと顔が寄りすぎて見える */
+const EDGE_SHIFT = 0.12;
 /**
  * 元写真の左右の端で人物が切れているのに、その端がマスの内側に来ると、髪が四角く切れて黒地に浮いて見える。
- * そのときは写真を横にずらして、写真の端をマスの端にそろえる（大きさ・高さは変えない）。
+ * そのときは写真を横にずらして、写真の端をマスの端に寄せる（大きさ・高さは変えない）。
+ * 並べる写真（術前・術後）は同じだけずらす。1 枚ずつずらすと、前後で顔の横の位置が合わなくなる。
+ * ずらしきれずに残った端は、renderSide が黒になじませる。
  */
-function edgeFit(a: Analysis, M: Mat, CW: number, CH: number): Mat {
-  const xs = [apply(M, 0, 0).x, apply(M, 0, a.h).x, apply(M, a.w, 0).x, apply(M, a.w, a.h).x];
-  const left = Math.max(...[xs[0], xs[1]]), right = Math.min(...[xs[2], xs[3]]);
-  const lo = Math.min(left, right), hi = Math.max(left, right);
-  // 写真がマスより狭いときも、切れている側をマスの端にそろえる（反対側は黒幕なので、空いても目立たない）
-  const flip = left > right; // 左右反転していたら端が入れ替わる
-  const tl = touchesEdge(a, flip ? 'r' : 'l'), tr = touchesEdge(a, flip ? 'l' : 'r');
+function edgeShift(list: { a: Analysis; M: Mat }[], CW: number): number {
   let dx = 0;
-  if (tr && !tl && hi < CW) dx = CW - hi;
-  else if (tl && !tr && lo > 0) dx = -lo;
-  void CH;
-  return dx ? mul(T(dx, 0), M) : M;
+  for (const { a, M } of list) {
+    const { lo, hi, flip } = edgesX(a, M);
+    const tl = touchesEdge(a, flip ? 'r' : 'l'), tr = touchesEdge(a, flip ? 'l' : 'r');
+    const need = tr && !tl && hi < CW ? CW - hi : tl && !tr && lo > 0 ? -lo : 0;
+    // 反対向きにずらしたい写真が混ざるときは、どちらにもずらさない
+    if (need * dx < 0) return 0;
+    if (Math.abs(need) > Math.abs(dx)) dx = need;
+  }
+  return Math.max(-EDGE_SHIFT * CW, Math.min(EDGE_SHIFT * CW, dx));
 }
 
+/** group: 並べる写真全部（3 枚以上の経過シートなど）。省略時は術前・術後の 2 枚 */
 export function sideMatrix(
   p: PairState,
   which: 'before' | 'after',
@@ -351,14 +360,23 @@ export function sideMatrix(
   CW: number,
   CH: number,
   angleScale?: Partial<Record<Kind, number>>,
+  group?: Side[],
 ): Mat {
   // 自動の位置合わせ（術後を術前の顔に重ねる）までは共通。手での調整は写真ごとに独立（ほかの写真は動かない）
-  const b = p.before, a = p.after;
-  const base = p.part ? partMatrix(b.shot.a, p.part, CW, CH) ?? baseMatrix(b.shot.a, p.angle, layout, CW, CH, angleScale) : baseMatrix(b.shot.a, p.angle, layout, CW, CH, angleScale);
-  if (which === 'before') return mul(adjMatrix(b.adj[layout], CW, CH), p.part ? base : edgeFit(b.shot.a, base, CW, CH));
-  const al = alignMatrix(a.shot.a, b.shot.a);
-  const own = al ? mul(base, al) : p.part ? partMatrix(a.shot.a, p.part, CW, CH) ?? baseMatrix(a.shot.a, p.angle, layout, CW, CH, angleScale) : baseMatrix(a.shot.a, p.angle, layout, CW, CH, angleScale);
-  return mul(adjMatrix(a.adj[layout], CW, CH), p.part ? own : edgeFit(a.shot.a, own, CW, CH));
+  const b = p.before.shot.a;
+  const solo = (a: Analysis) => (p.part ? partMatrix(a, p.part, CW, CH) : null) ?? baseMatrix(a, p.angle, layout, CW, CH, angleScale);
+  const base = solo(b);
+  const auto = (a: Analysis): Mat => {
+    if (a === b) return base;
+    const al = alignMatrix(a, b);
+    return al ? mul(base, al) : solo(a);
+  };
+  const me = p[which];
+  const M = which === 'before' ? base : auto(me.shot.a);
+  const adj = adjMatrix(me.adj[layout], CW, CH);
+  if (p.part) return mul(adj, M);
+  const dx = edgeShift((group ?? [p.before, p.after]).map((s) => ({ a: s.shot.a, M: auto(s.shot.a) })), CW);
+  return mul(adj, dx ? mul(T(dx, 0), M) : M);
 }
 
 /**
@@ -443,6 +461,16 @@ function gainLut(black: number): Float32Array {
   return lut;
 }
 
+/**
+ * 影になった肌らしさ 0〜1。黒い髪・黒幕は色がほとんどなく（赤と青がほぼ同じ）、肌は暗くても赤みが残る。
+ * ごく暗い画素は色が当てにならないので 0 にする。
+ */
+function shadedSkin(r: number, g: number, b: number): number {
+  if (r <= b || r < g) return 0;
+  const step = (v: number, lo: number, hi: number) => Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+  return step((r - b) / r, 0.22, 0.4) * step(r, 16, 30);
+}
+
 function canvas(w: number, h: number) {
   const c = document.createElement('canvas');
   c.width = w;
@@ -516,6 +544,18 @@ export function renderSide(
       c.fillStyle = '#000';
       c.fillRect(0, yb, CW, CH - yb);
     }
+    // 左右も同じ。人物が切れている端がマスの内側にあるときだけ
+    const { lo, hi, flip } = edgesX(a, M);
+    const side = (at: number, dir: 1 | -1) => {
+      const fade = Math.max(8, a.w * s * 0.08);
+      const gr = c.createLinearGradient(at + dir * fade, 0, at, 0);
+      gr.addColorStop(0, 'rgba(0,0,0,0)');
+      gr.addColorStop(1, 'rgba(0,0,0,1)');
+      c.fillStyle = gr;
+      c.fillRect(dir > 0 ? at - 1 : at - fade, 0, fade + 1, CH);
+    };
+    if (lo > 1 && touchesEdge(a, flip ? 'r' : 'l')) side(lo, 1);
+    if (hi < CW - 1 && touchesEdge(a, flip ? 'l' : 'r')) side(hi, -1);
   }
 
   const lvl = Math.min(1, Math.max(0, opt.blackLevel ?? 1));
@@ -527,6 +567,7 @@ export function renderSide(
     const fx = xfer ? makeXfer(xfer) : null;
     const tmp = [0, 0, 0];
     let md: Uint8ClampedArray | null = null;
+    /** 人物らしさ（広げる前の値） */
     let cd: Uint8ClampedArray | null = null;
     if (cut) {
       const mk = canvas(CW, CH);
@@ -536,14 +577,12 @@ export function renderSide(
       m.setTransform(M[0] * ms, M[1] * ms, M[2] * ms, M[3] * ms, M[4], M[5]);
       m.drawImage(maskCanvas(a), 0, 0);
       md = m.getImageData(0, 0, CW, CH).data;
-      if (opt.transparent) {
-        const tr = m.getTransform();
-        m.resetTransform();
-        m.clearRect(0, 0, CW, CH);
-        m.setTransform(tr);
-        m.drawImage(confCanvas(a), 0, 0);
-        cd = m.getImageData(0, 0, CW, CH).data;
-      }
+      const tr = m.getTransform();
+      m.resetTransform();
+      m.clearRect(0, 0, CW, CH);
+      m.setTransform(tr);
+      m.drawImage(confCanvas(a), 0, 0);
+      cd = m.getImageData(0, 0, CW, CH).data;
     }
     const lut = gainLut(a.blackPoint);
     for (let i = 0; i < d.length; i += 4) {
@@ -577,7 +616,9 @@ export function renderSide(
       } else if (md) {
         const l = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] + 0.5) | 0;
         // 黒さ 0 = そのまま、1 = 黒幕・暗い所を真っ黒に（髪も黒に沈む）。間はなめらかに混ぜる
-        const k = 1 - lvl * (1 - lut[l] * (md[i + 3] / 255));
+        // 人物の中の、影になった肌（横顔の耳・首の後ろなど）は黒に落とさない
+        const keep = l < KNEE && cd![i + 3] > 128 ? shadedSkin(d[i], d[i + 1], d[i + 2]) * Math.min(1, (cd![i + 3] - 128) / 64) : 0;
+        const k = 1 - lvl * (1 - (lut[l] + (1 - lut[l]) * keep) * (md[i + 3] / 255));
         if (k !== 1) {
           r *= k;
           g *= k;

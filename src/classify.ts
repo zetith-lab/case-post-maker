@@ -100,6 +100,29 @@ export function hasBoard(s: Shot): boolean {
 const BOARD_PENALTY = 1000;
 export const boardPenalty = (s: Shot) => (hasBoard(s) ? BOARD_PENALTY : 0);
 
+/**
+ * 額からあごまで写っているか。寄って撮った写真は、額が写真の上の端・あごが下の端より外に出ている
+ * （顔の点は写真の外でも推定されるので、位置で分かる。点が取れない横顔は顔の枠で見る）。
+ */
+export function faceCut(s: Shot): boolean {
+  const { a } = s;
+  if (!a.faceFound) return false;
+  const brow = a.lm ? a.lm[10 * 2 + 1] : a.box.y;
+  return brow < a.h * 0.015 || a.chin > a.h * 0.985;
+}
+/** 顔が左右の端から出ている割合（%） */
+function sideOut(s: Shot): number {
+  const { a } = s;
+  let x0 = a.box.x, x1 = a.box.x + a.box.w;
+  if (a.lm) for (let i = ((x0 = Infinity), (x1 = -Infinity), 0); i < a.lm.length; i += 2) (x0 = Math.min(x0, a.lm[i]), x1 = Math.max(x1, a.lm[i]));
+  return (Math.max(0, -x0, x1 - a.w) / a.w) * 100;
+}
+/** 顔全体を見せるときの足し点。寄った写真は、全部写っている写真がないときだけ使う（記録ボードよりは先） */
+export const framePenalty = (s: Shot) => (faceCut(s) ? 200 : 0) + Math.min(20, sideOut(s) * 2);
+
+/** 寄る部位から、顔全体（額〜あご）が写っている必要があるかを決める。顎下はあごまで要る */
+export const wholeFace = (part: string | null | undefined) => !part || part === 'chin';
+
 /** 2枚の向きの近さ（小さいほど近い） */
 export function poseDistance(p: Shot, q: Shot) {
   return Math.abs(p.a.yaw - q.a.yaw) + Math.abs(p.a.pitch - q.a.pitch) * 0.7;
@@ -125,14 +148,16 @@ function group(a: Angle) {
  * 術後の写真の角度を基準に、術前は「同じ側」の写真の中から向き（yaw・pitch）が一番近いものを選ぶ。
  * 術前の分類（斜めか横か）が多少ずれていても、向きが近い写真同士で組み合わさる。
  * 同じ術前写真を2つの角度で使い回さない（ほかに候補がない場合を除く）。
+ * whole = 顔全体を見せる作り方。額からあごまで写っている写真を先に選ぶ（目元・鼻などに寄るときは false）。
  */
-export function makePairs(before: Shot[], after: Shot[]): Pair[] {
+export function makePairs(before: Shot[], after: Shot[], whole = true): Pair[] {
+  const penalty = (s: Shot) => boardPenalty(s) + (whole ? framePenalty(s) : 0);
   type Opt = { angle: Angle; b: Shot; a: Shot; d: number };
   const opts: Opt[] = [];
   for (const a of after) {
     for (const b of before) {
       if (group(b.angle) !== group(a.angle)) continue;
-      opts.push({ angle: a.angle, b, a, d: poseDistance(b, a) + boardPenalty(a) + boardPenalty(b) });
+      opts.push({ angle: a.angle, b, a, d: poseDistance(b, a) + penalty(a) + penalty(b) });
     }
   }
   opts.sort((x, y) => x.d - y.d);
@@ -147,8 +172,8 @@ export function makePairs(before: Shot[], after: Shot[]): Pair[] {
       angle: g,
       before: o.b,
       after: o.a,
-      beforeCands: before.filter((s) => group(s.angle) === side).sort((x, y) => poseDistance(x, o.a) + boardPenalty(x) - poseDistance(y, o.a) - boardPenalty(y)),
-      afterCands: after.filter((s) => s.angle === g).sort((x, y) => boardPenalty(x) - boardPenalty(y)),
+      beforeCands: before.filter((s) => group(s.angle) === side).sort((x, y) => poseDistance(x, o.a) + penalty(x) - poseDistance(y, o.a) - penalty(y)),
+      afterCands: after.filter((s) => s.angle === g).sort((x, y) => penalty(x) - penalty(y)),
     };
   });
 }
