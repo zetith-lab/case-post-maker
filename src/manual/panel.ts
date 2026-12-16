@@ -28,7 +28,7 @@ const MORE_FONTS = [
 const SHAPE_NAME = { rect: '四角', ellipse: '丸', line: '線', arrow: '矢印', chevron: '›' } as const;
 export function layerName(l: Layer): string {
   if (l.name) return l.name;
-  if (l.kind === 'text') return l.text.trim().split('\n')[0].slice(0, 20) || '文字';
+  if (l.kind === 'text') return l.text.trim().split('\n')[0].slice(0, 20) || 'テキスト';
   if (l.kind === 'photo') return `症例写真${l.role === 'before' ? '：術前' : l.role === 'after' ? '：術後' : ''}`;
   if (l.kind === 'shape') return `図形：${SHAPE_NAME[l.shape]}`;
   if (l.kind === 'logo') return `ロゴ：${LOGO_SHAPES.find((s) => s.id === l.logoId)?.label ?? ''}`;
@@ -89,7 +89,7 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     const one = S.length === 1 ? S[0] : null;
     const locked = S.every((l) => l.locked);
     const grouped = S.length > 1 && S.every((l) => l.groupId && l.groupId === S[0].groupId);
-    return `<div class="mn-ph"><b>${one ? esc(one.kind === 'text' ? '文字' : layerName(one)) : `${S.length} 個を選択中`}</b></div>
+    return `<div class="mn-ph"><b>${one ? esc(one.kind === 'text' ? 'テキスト' : layerName(one)) : `${S.length} 個を選択中`}</b></div>
       <div class="mn-acts">${act('dup', 'copy', '複製')}${act('front', 'front', '一番前へ')}${act('up', 'up', '1 つ前へ')}${act('down', 'down', '1 つ後ろへ')}${act('back', 'toBack', '一番後ろへ')}
       ${act('lock', locked ? 'lock' : 'unlock', locked ? 'ロックを外す' : 'ロックする')}${act('del', 'trash', '削除', '', locked)}</div>
       ${S.length > 1 ? `<div class="mn-chips">${grouped ? act('ungroup', 'group', 'まとまりをばらす', 'ばらす') : act('group', 'group', 'まとめて 1 つのように動かす', 'まとめる')}${
@@ -113,8 +113,8 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       ${!known.some((f) => f.css === l.font) && !localFonts.some((f) => `"${f}"` === l.font) ? `<option value="${esc(l.font)}" selected>${esc(l.font.split(',')[0].replace(/"/g, ''))}</option>` : ''}
       ${localFonts.length ? `<optgroup label="この端末の書体">${localFonts.map((f) => `<option value="${esc(`"${f}"`)}" ${`"${f}"` === l.font ? 'selected' : ''}>${esc(f)}</option>`).join('')}</optgroup>` : ''}</select>`;
     return (
-      sec('text', '文字', `
-      ${n === 1 ? `<textarea data-f="text" rows="${Math.min(6, Math.max(2, lines.length))}" aria-label="文字の内容">${esc(l.text)}</textarea>` : ''}
+      sec('text', 'テキスト', `
+      ${n === 1 ? `<textarea data-f="text" rows="${Math.min(6, Math.max(2, lines.length))}" aria-label="テキストの内容">${esc(l.text)}</textarea>` : ''}
       <div class="mn-row"><span>書体</span>${fontSel}</div>
       ${'queryLocalFonts' in window && !localFonts.length ? `<div class="mn-chips">${act('fonts', '', 'この Mac に入っている書体も選べるようにする', 'この Mac の書体も使う')}</div>` : ''}
       ${slider('大きさ', 'size', l.size, 10, 240)}
@@ -148,12 +148,12 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       ${slider('傾き', 'adjust.rot', l.adjust.rot, -20, 20, 0.1, 1, '°')}
       <div class="mn-row"><span>寄り</span><select data-f="part" data-null aria-label="寄りの部位"><option value="">なし（顔全体）</option>${(Object.keys(PART_LABEL) as Part[]).map((p) => `<option value="${p}" ${l.part === p ? 'selected' : ''}>${PART_LABEL[p]}</option>`).join('')}</select></div>`) +
       sec('hide', '目元ぼかし・背景', `${tgl('目元をぼかす', 'blurEyes', l.blurEyes)}${slider('背景の黒', 'blackBg', l.blackBg, 0, 100, 1, 1, '%')}`) +
-      sec('label', 'ラベル', `${tgl('ラベルを付ける', 'label', !!l.label)}${l.label ? `
+      sec('label', '時期ラベル', `${tgl('時期ラベルを付ける', 'label', !!l.label)}${l.label ? `
         ${n === 1 ? `<label class="mn-row"><span>文字</span><input type="text" data-f="label.text" value="${esc(l.label.text)}"></label><div class="mn-chips">${['BEFORE', 'AFTER', '術前', '術後', '術後1M'].map((t) => `<button class="mn-chip s" data-set="label.text" data-v='"${t}"'>${t}</button>`).join('')}</div>` : ''}
-        ${seg('形', 'label.style', l.label.style, [['corner', '文字だけ'], ['band', '帯'], ['box', '箱入り']])}
+        ${seg('形', 'label.style', l.label.style, [['corner', '文字だけ'], ['band', '帯'], ['box', '文字の背景']])}
         <div class="mn-row"><span>位置</span><div class="mn-pos">${(['tl', 'tc', 'tr', 'bl', 'bc', 'br'] as const).map((p) => `<button class="${l.label!.pos === p ? 'on' : ''}" data-set="label.pos" data-v='"${p}"' aria-label="${{ tl: '左上', tc: '上の中央', tr: '右上', bl: '左下', bc: '下の中央', br: '右下' }[p]}"></button>`).join('')}</div></div>
         ${slider('大きさ', 'label.size', l.label.size, 1.5, 10, 0.1, 1, '%')}${colors('文字の色', 'label.color', l.label.color)}${l.label.style !== 'corner' ? colors('帯の色', 'label.bandColor', l.label.bandColor ?? '#111111') : ''}
-        ${n === 1 ? `<div class="mn-chips">${act('freeLabel', 'text', 'ラベルを普通の文字にして、自由に動かす', '文字として切り離す')}</div>` : ''}` : ''}`, false) +
+        ${n === 1 ? `<div class="mn-chips">${act('freeLabel', 'text', '時期ラベルを普通のテキストにして、自由に動かす', 'テキストとして切り離す')}</div>` : ''}` : ''}`, false) +
       sec('frame', '枠', `${slider('角の丸み', 'radius', l.radius, 0, 200)}${tgl('枠線を付ける', 'border', !!l.border)}${l.border ? colors('線の色', 'border.color', l.border.color) + slider('線の太さ', 'border.width', l.border.width, 1, 40) : ''}`, false) +
       sec('photo2', `詳しく${toneUsed(l) ? '<em>調整あり</em>' : ''}`, `
         ${pair ? slider('前後の色をそろえる', 'colorMatch', l.colorMatch, 0, 100, 1, 100, '%') : ''}

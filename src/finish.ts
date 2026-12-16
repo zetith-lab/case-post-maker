@@ -214,7 +214,7 @@ const extraSeeds = (): Template[] => [
   tpl('multi', '複数症例', { size: { w: 1080, h: 1350, preset: 'ig45' }, heading: { ...DEFAULT_FINISH.heading, band: true, style: 'plain' } }, ['multi']),
   tpl(
     'black-ja',
-    '黒背景・日本語表記',
+    '黒背景・日本語の時期ラベル',
     {
       size: { w: 1080, h: 1350, preset: 'ig45' },
       labelWord: 'jashort',
@@ -227,7 +227,7 @@ const extraSeeds = (): Template[] => [
   ),
   tpl(
     'pill-arrow',
-    'ラベル＋矢印（明るい地）',
+    '時期ラベル＋矢印（明るい背景）',
     {
       size: { w: 1080, h: 1080, preset: 'ig11' },
       bg: 'photo',
@@ -280,14 +280,14 @@ export const newId = () => Math.random().toString(36).slice(2, 10);
 export function summary(f: FinishSettings) {
   const pos: Record<string, string> = { auto: '自動', 'top-left': '左上', 'top-right': '右上', 'bottom-left': '左下', 'bottom-right': '右下' };
   const parts = [`${f.size.w}×${f.size.h}`];
-  parts.push(f.labels ? `表記 ${pos[f.label.position]}${f.labelWord !== 'en' ? '・' + (LABEL_WORDS.find((x) => x.id === f.labelWord)?.label.split(' / ')[0] ?? '') : ''}` : '表記なし');
+  parts.push(f.labels ? `時期ラベル ${pos[f.label.position]}${f.labelWord !== 'en' ? '・' + (LABEL_WORDS.find((x) => x.id === f.labelWord)?.label.split(' / ')[0] ?? '') : ''}` : '時期ラベルなし');
   if (f.border.width) parts.push(`枠 ${f.border.width}px`);
   if (f.divider.gap || f.divider.arrow) parts.push(f.divider.arrow ? '矢印' : '隙間');
   if (f.logo.shape) parts.push(`ロゴ ${LOGO_SHAPES.find((s) => s.id === f.logo.shape)?.label ?? ''}`);
   if (f.band.on) parts.push('帯');
   if (f.heading.band || f.heading.style !== 'plain') parts.push('見出し');
   if (f.doctor.on) parts.push('医師');
-  if (f.texts.length) parts.push(`文字 ${f.texts.length}`);
+  if (f.texts.length) parts.push(`テキスト ${f.texts.length}`);
   if (f.mask === 'mosaic') parts.push('モザイク');
   if (f.bg === 'transparent') parts.push('透過');
   else if (f.bg === 'black' && f.bgLevel < 100) parts.push(`黒さ ${f.bgLevel}`);

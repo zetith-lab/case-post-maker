@@ -121,7 +121,7 @@ function draw() {
       <div class="fl"><span>写真の組み方</span>${ch('layout', layouts)}</div>
       <div class="fl"><span>大きさ</span><div style="display:grid;gap:8px"><div class="ch"><label>幅 <input type="text" inputmode="numeric" data-n="w" value="${F.w}"></label><label>高さ <input type="text" inputmode="numeric" data-n="h" value="${F.h}"></label><small>Canva で写真欄を選び、「配置」に出る幅と高さ</small></div>
         ${ch('ratio', RATIOS.map((r) => { const [a, b] = r.split(':').map(Number); return [r, r, Math.abs(a / b - F.w / F.h) < 0.004]; }))}</div></div>
-      <div class="fl"><span>ラベル</span>${ch('label', labels)}</div>
+      <div class="fl"><span>時期ラベル</span>${ch('label', labels)}</div>
       <div class="fl"><span>提案する向き</span><div style="display:grid;gap:4px">${ch('angle', ANGLES.map((a) => { const i = F.angles.indexOf(a); return [a, `${i >= 0 ? `${num(i + 1)} ` : ''}${ANGLE_LABEL[a]}`, i >= 0]; }))}<small>押した順に並びます</small></div></div>
       <div class="fl"><span>寄る部位</span>${ch('part', [['', '顔全体', !F.part], ...(Object.keys(PART_LABEL) as Part[]).map((p): [string, string, boolean] => [p, PART_LABEL[p], F.part === p])])}</div>
       <div class="fl"><span>目元ぼかし</span><div class="ch" style="min-height:44px">${switchHtml('fb', F.blur, '目元ぼかし')}<small>初めからかけておく</small></div></div>

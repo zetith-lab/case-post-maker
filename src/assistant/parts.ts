@@ -174,7 +174,7 @@ export function typePic(t: CaseType, h: number, room: number, pl: Place = placeO
 /* ---------- 言葉 ---------- */
 const LABEL_POS: Record<string, string> = { bl: '左下', tl: '左上', br: '右下', tr: '右上', bc: '下の帯', tc: '上の帯' };
 export const labelWord = (t: CaseType) =>
-  !t.label ? 'ラベルなし' : t.label.style === 'band' ? `ラベルは${t.label.pos === 'tc' ? '上' : '下'}の帯` : `ラベル${LABEL_POS[t.label.pos] ?? ''}${t.label.style === 'box' ? '・箱入り' : ''}`;
+  !t.label ? '時期ラベルなし' : t.label.style === 'band' ? `時期ラベルは${t.label.pos === 'tc' ? '上' : '下'}の帯` : `時期ラベル${LABEL_POS[t.label.pos] ?? ''}${t.label.style === 'box' ? '・文字の背景あり' : ''}`;
 export const ratio = (t: Pick<CaseType, 'w' | 'h'>) => {
   const r = t.w / t.h;
   const near = ([[1, 1], [4, 5], [3, 4], [4, 3], [2, 1], [2, 3], [8, 7], [9, 16]] as const).find(([a, b]) => Math.abs(a / b - r) < 0.012);
