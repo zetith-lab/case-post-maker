@@ -50,7 +50,7 @@ export async function startManual(start: Start, back: () => void) {
     start,
     ctx,
     shots: S.rounds.flatMap((r) => r.shots.filter((s) => !s.skip).map((s) => ({ id: s.id, label: `${roundShort(r)}・${ANGLE_LABEL[s.angle]}`, thumb: thumbOf(s, 180, 240) }))),
-    onExit: back,
+    onExit: () => back(), // 手動で直した作品は ② には戻さない（② の画面は自分の型の形だけを扱う）
     async onExport(doc) {
       await m.prepareImages(doc);
       const files = await withFull(allPhotos(doc).map((l) => l.shotId), () => {}, () => exportDoc(doc, m.manualCtx(ctx), 'image/jpeg'));
