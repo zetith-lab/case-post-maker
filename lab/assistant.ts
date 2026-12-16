@@ -19,7 +19,7 @@ import { icon } from '../src/icons';
 import { clinics } from '../src/profile';
 import { newSide, PART_LABEL } from '../src/render';
 import { bindSwitch, pop, sendButton, switchHtml, toast } from '../src/ui/motion';
-import { fakeRound } from './assistant-photos';
+import { fakeRound } from '../src/assistant/sample-face';
 import { analyze } from '../src/detect';
 import { REAL_SETS, realRounds } from './real-photos';
 

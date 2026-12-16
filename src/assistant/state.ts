@@ -1,0 +1,445 @@
+/**
+ * ② アシスタントの状態：読み込んだ撮影回・選んだ型・作品・取り消しの履歴・続きの記録・型の保存先。
+ * 画面（types.ts・photos.ts など）はここの S を読み、変えたら commit() で 1 手にする。
+ */
+import type { Angle, Shot } from '../classify';
+import { docFromType, labelTextFor, type FillOptions } from '../doc/autofill';
+import { updateLayers } from '../doc/model';
+import { clearRenderCache } from '../doc/render';
+import { dropboxTypeAdapter, localTypeAdapter, TypeStore } from '../doc/typestore';
+import type { CaseType, Doc, Page, PhotoLabel, PhotoLayer, RenderCtx } from '../doc/types';
+import * as dbx from '../dropbox';
+import * as PF from '../profile';
+import type { Part } from '../render';
+import { toast } from '../ui/motion';
+import { fakeRound } from './sample-face';
+
+export type Mode = 'moriya' | 'assistant' | 'manual';
+export interface Round {
+  name: string;
+  /** 写真に入れる表記（BEFORE / AFTER 1M など） */
+  label: string;
+  isBefore: boolean;
+  shots: Shot[];
+}
+export interface Recent {
+  p: dbx.Patient;
+  at: string;
+  /** ① で最後に作ったもの */
+  last?: string;
+  /** ② で最後に作ったもの */
+  lastA?: string;
+}
+
+/** main.ts から借りるもの */
+export interface Host {
+  app: HTMLElement;
+  base: string;
+  setScreen(s: string): () => void;
+  screen(): string;
+  models(): 'loading' | 'ready' | 'error';
+  loadPhoto(file: File, max: number, rot?: 0 | 90 | 180 | 270): Promise<HTMLCanvasElement>;
+  /** 写真を解析して撮影回に入れる（読めない写真は入らない） */
+  analyze(round: Round, files: File[], fetchFull: (() => Promise<File>)[], onEach: () => void): Promise<void>;
+  roundLabel(name: string, isBefore: boolean): string;
+  recent(): Recent[];
+  pushRecent(p: dbx.Patient, o?: { last?: string; lastA?: string }): void;
+  dateLabel(iso: string): string;
+  /** ① の途中の作業（なければ null）。絵は、写真がまだメモリにあるときだけ */
+  moriyaWork(path: string): { at: string; text: string; art: { label: string; canvas: HTMLCanvasElement; use: boolean }[] } | null;
+  stockCount(): number;
+  go: {
+    top(): void;
+    moriya(p: dbx.Patient, resume?: boolean): void;
+    local(): void;
+    profiles(): void;
+    templates(): void;
+    logos(): void;
+    master(): void;
+    prompt(): void;
+    stock(): void;
+  };
+}
+export let host: Host;
+export const setHost = (h: Host) => (host = h);
+
+/* ---------- 前回の入口と院（この端末が覚える） ---------- */
+const EKEY = 'aligne-entry-v1';
+export const entry: { mode: Mode; clinicId: string; dropbox: boolean } = { mode: 'moriya', clinicId: '', dropbox: true };
+try {
+  const e = JSON.parse(localStorage.getItem(EKEY) || '{}');
+  if (['moriya', 'assistant', 'manual'].includes(e.mode)) entry.mode = e.mode;
+  if (PF.clinics.some((c) => c.id === e.clinicId)) entry.clinicId = e.clinicId;
+  if (e.dropbox === false) entry.dropbox = false;
+} catch {
+  /* 覚えていなければ ① から */
+}
+export function setEntry(p: Partial<typeof entry>) {
+  Object.assign(entry, p);
+  try {
+    localStorage.setItem(EKEY, JSON.stringify(entry));
+  } catch {
+    /* 覚えられなくても動く */
+  }
+}
+export const clinicName = (id = entry.clinicId) => PF.clinics.find((c) => c.id === id)?.name ?? '';
+
+/* ---------- いまの作業 ---------- */
+export interface Load {
+  done: number;
+  all: number;
+  failed: { round: number; entry: dbx.Entry }[];
+  /** Dropbox につながらないなど、まとめて失敗した理由 */
+  error: string;
+  stop: boolean;
+}
+export interface Opts {
+  /** 向き・寄る部位を選び直したとき（undefined = 型のまま） */
+  angles?: Angle[];
+  part?: Part | null;
+  /** 術後の回（rounds の番号） */
+  after: number;
+  /** 経過の表記（AFTER 1M など） */
+  afterLabel: string;
+}
+interface Snap { doc: Doc; off: string[]; o: Opts }
+
+export const S = {
+  patient: null as dbx.Patient | null,
+  /** Dropbox の撮影回の名前（端末の写真から作っているときは空） */
+  sessions: [] as string[],
+  rounds: [] as Round[],
+  type: null as CaseType | null,
+  doc: null as Doc | null,
+  o: { after: -1, afterLabel: 'AFTER' } as Opts,
+  /** 書き出さない組（組の 1 ページ目の id） */
+  off: new Set<string>(),
+  /** 選んでいる写真（レイヤーの id） */
+  sel: null as string | null,
+  hist: [] as Snap[],
+  hi: -1,
+  load: null as Load | null,
+};
+
+/* ---------- 写真 ---------- */
+let sample: { before: Shot[]; after: Shot[] } | null = null;
+/** 患者を選んでいないときの仮の顔 */
+const samples = () =>
+  (sample ??= { before: fakeRound('sample-b', { skin: [178, 134, 112], nose: 0.2, seed: 11 }), after: fakeRound('sample-a', { skin: [222, 178, 154], nose: 0, seed: 29 }) });
+export function shotOf(id: string | null): Shot | undefined {
+  if (!id) return undefined;
+  for (const r of S.rounds) {
+    const s = r.shots.find((x) => x.id === id);
+    if (s) return s;
+  }
+  return id.startsWith('sample-') ? [...samples().before, ...samples().after].find((s) => s.id === id) : undefined;
+}
+export const ctx: RenderCtx = {
+  photo: (id) => {
+    const s = shotOf(id);
+    return s && { photo: s.photo, full: s.full, analysis: s.a, angle: s.angle };
+  },
+  image: () => undefined,
+  logo: () => undefined,
+};
+export const befores = () => S.rounds.filter((r) => r.isBefore).flatMap((r) => r.shots);
+export const afterRounds = () => S.rounds.map((r, i) => ({ r, i })).filter((x) => !x.r.isBefore && x.r.shots.length);
+export const hasPhotos = () => S.rounds.some((r) => r.shots.length);
+const shotsNow = (after: number) => (hasPhotos() ? { before: befores(), after: S.rounds[after]?.shots ?? [] } : samples());
+
+/* ---------- 型から作る ---------- */
+const DEF_LABEL: NonNullable<CaseType['label']> = { style: 'corner', pos: 'bl', size: 3.7, color: '#ffffff' };
+const fill = (o: Opts): FillOptions => ({
+  clinicId: entry.clinicId || undefined,
+  afterLabel: o.afterLabel,
+  angles: o.angles,
+  part: o.part,
+  patientPath: S.patient?.path,
+});
+/** 型の絵・作品を作る。写真がないときは仮の顔 */
+export const make = (t: CaseType, o: Opts = { after: S.o.after, afterLabel: S.o.afterLabel }): Doc => docFromType(t, shotsNow(o.after), fill(o));
+/** この型・この院のラベル（型がラベルなしなら、左下の文字だけ） */
+export function labelFor(role: PhotoLayer['role']): PhotoLabel | null {
+  const t = S.type!;
+  const d = make({ ...t, label: t.label ?? DEF_LABEL }, S.o);
+  return d.pages.flatMap(photosOf).find((l) => l.role === role)?.label ?? null;
+}
+
+export const photosOf = (p: Page): PhotoLayer[] => p.layers.filter((l): l is PhotoLayer => l.kind === 'photo');
+export const allPhotos = (d: Doc): PhotoLayer[] => d.pages.flatMap(photosOf);
+/** 1 組＝前後 1 ペア。別々のファイルの型は 2 ページで 1 組 */
+export function unitsOf(d: Doc): Page[][] {
+  const m = new Map<string, Page[]>();
+  for (const p of d.pages) {
+    const k = photosOf(p)[0]?.pairId ?? p.id;
+    m.set(k, [...(m.get(k) ?? []), p]);
+  }
+  return [...m.values()];
+}
+export const lacks = (u: Page[]) => u.flatMap(photosOf).filter((l) => !l.shotId);
+const lackOff = (d: Doc) => new Set(unitsOf(d).filter((u) => lacks(u).length).map((u) => u[0].id));
+
+/** 型を選んで、写真を入れた作品を作る */
+export function start(t: CaseType) {
+  S.type = t;
+  S.o = { after: S.o.after, afterLabel: S.o.afterLabel };
+  S.sel = null;
+  S.hist = [];
+  S.hi = -1;
+  const d = make(t, S.o);
+  commit(d, lackOff(d));
+}
+
+/**
+ * 向き・寄る部位・術後の回を変えて組み直す。目元ぼかし・背景・ラベルの設定は引き継ぐ。
+ * 同じ向きの術前は、選んだ写真と調整をそのまま残す（術後の回だけを変えたとき）。
+ */
+export function rebuild(p: Partial<Opts>) {
+  const old = allPhotos(S.doc!);
+  const oldOff = unitsOf(S.doc!).filter((u) => S.off.has(u[0].id) && !lacks(u).length).map((u) => photosOf(u[0])[0].angleHint);
+  const o = { ...S.o, ...p };
+  let d = make(S.type!, o);
+  const keep = p.part === undefined && !p.angles;
+  const first = (r: PhotoLayer['role']) => old.find((l) => l.role === r) ?? old[0];
+  const now = allPhotos(d);
+  for (const [i, l] of now.entries()) {
+    const f = first(l.role), same = keep && l.role === 'before' ? old[i] : undefined;
+    d = updateLayers(d, l.id, {
+      blurEyes: f.blurEyes,
+      blackBg: f.blackBg,
+      colorMatch: f.colorMatch,
+      label: f.label && { ...f.label, text: textFor(l.role, o) },
+      ...(same && same.angleHint === l.angleHint && same.shotId ? { shotId: same.shotId, adjust: same.adjust, blurs: same.blurs } : {}),
+    });
+  }
+  S.o = o;
+  const off = lackOff(d);
+  if (keep) for (const u of unitsOf(d)) if (oldOff.includes(photosOf(u[0])[0].angleHint)) off.add(u[0].id);
+  // 選んでいた写真は、組み直すと id が変わる。同じ位置のものを選び直す
+  const at = old.findIndex((l) => l.id === S.sel);
+  S.sel = at >= 0 ? (allPhotos(d)[at]?.id ?? null) : null;
+  commit(d, off);
+}
+export const textFor = (role: PhotoLayer['role'], o: Opts = S.o) =>
+  labelTextFor(role === 'before' ? 'before' : 'after', { clinicId: entry.clinicId, afterLabel: o.afterLabel });
+
+/* ---------- 取り消し・やり直し ---------- */
+const MAX_HIST = 100;
+export function commit(doc: Doc, off: Iterable<string> = S.off) {
+  S.doc = doc;
+  S.off = new Set(off);
+  S.hist = [...S.hist.slice(0, S.hi + 1), { doc, off: [...S.off], o: { ...S.o } }].slice(-MAX_HIST);
+  S.hi = S.hist.length - 1;
+  changed();
+}
+export const canUndo = () => S.hi > 0;
+export const canRedo = () => S.hi < S.hist.length - 1;
+export function step(n: 1 | -1) {
+  const s = S.hist[S.hi + n];
+  if (!s) return false;
+  S.hi += n;
+  S.doc = s.doc;
+  S.off = new Set(s.off);
+  S.o = { ...s.o };
+  if (S.sel && !allPhotos(s.doc).some((l) => l.id === S.sel)) S.sel = null;
+  changed();
+  return true;
+}
+let onChange = () => {};
+export const whenChanged = (f: () => void) => (onChange = f);
+const changed = () => onChange();
+
+/* ---------- 読み込み ---------- */
+export function reset(patient: dbx.Patient | null, rounds: Round[], sessions: string[] = []) {
+  if (S.load) S.load.stop = true;
+  clearRenderCache();
+  Object.assign(S, { patient, rounds, sessions, type: null, doc: null, off: new Set(), sel: null, hist: [], hi: -1, load: null });
+  pickAfter();
+}
+/** 術後はいちばん新しい回から */
+function pickAfter() {
+  const last = S.rounds.map((r, i) => ({ r, i })).filter((x) => !x.r.isBefore).pop();
+  S.o = { after: last?.i ?? -1, afterLabel: last?.r.label ?? 'AFTER' };
+}
+
+/** 選んだ撮影回を Dropbox から読む。写真が入るたびに onStep、終わったら true（取り消したら false） */
+export async function loadSessions(p: dbx.Patient, sel: dbx.Session[], onStep: () => void): Promise<boolean> {
+  reset(
+    p,
+    sel.map((s) => {
+      const b = dbx.isBefore(s);
+      return { name: b ? 'Before' : s.name, label: host.roundLabel(s.name, b), isBefore: b, shots: [] };
+    }),
+    sel.map((s) => s.name),
+  );
+  return read(sel.flatMap((s, round) => s.files.map((e) => ({ round, entry: e }))), onStep);
+}
+/** 読み込めなかった写真だけ、もう一度 */
+export const retry = (onStep: () => void) => read(S.load?.failed ?? [], onStep);
+
+async function read(jobs: Load['failed'], onStep: () => void): Promise<boolean> {
+  const me: Load = { done: 0, all: jobs.length, failed: [], error: '', stop: false };
+  S.load = me;
+  const CHUNK = 12;
+  for (let i = 0; i < jobs.length && !me.stop; ) {
+    // 同じ回の写真をまとめて取る（届いた分から向きを判定していく）
+    const round = jobs[i].round;
+    const part = jobs.slice(i, i + CHUNK).filter((j) => j.round === round);
+    i += part.length;
+    const got: { file: File; entry: dbx.Entry }[] = [];
+    try {
+      const th = await dbx.thumbnails(part.map((j) => j.entry.path));
+      for (const [k, f] of th.entries()) {
+        if (me.stop) return false;
+        const e = part[k].entry;
+        try {
+          got.push({ file: f ?? (await dbx.download(e.path)), entry: e });
+        } catch (err) {
+          console.error(err);
+          me.failed.push(part[k]);
+          me.done++;
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      me.error = String((err as Error).message ?? err);
+      me.failed.push(...part);
+      me.done += part.length;
+      onStep();
+      continue;
+    }
+    if (me.stop) return false;
+    const r = S.rounds[round];
+    await host.analyze(r, got.map((g) => g.file), got.map((g) => () => dbx.download(g.entry.path)), () => {
+      me.done++;
+      if (!me.stop) onStep();
+    });
+    if (me.stop) return false;
+    const in_ = new Set(r.shots.map((s) => s.name));
+    for (const g of got) if (!in_.has(g.file.name)) me.failed.push({ round, entry: g.entry });
+  }
+  if (me.stop) return false;
+  me.done = me.all;
+  if (!me.failed.length) S.load = null;
+  onStep();
+  return true;
+}
+export const loading = () => !!S.load && S.load.done < S.load.all;
+
+/* ---------- 型の保存先（Dropbox の 症例写真/_Aligne/型.json。ログインしていなければこの端末） ---------- */
+export const store = new TypeStore(localTypeAdapter);
+const dropbox = dropboxTypeAdapter({ read: dbx.readAligneJson, write: dbx.writeAligneJson });
+let where: 'local' | 'dropbox' | '' = '';
+export const typesIn = () => (dbx.isLoggedIn() ? 'Dropbox の _Aligne / 型.json に保存し、同じ Dropbox を使う Mac・iPad に出ます' : 'この端末に保存します。Dropbox にログインすると、ほかの Mac・iPad にも出ます');
+/** 型を読み直す。初めて Dropbox につないだときは、この端末で作っていた型を足す */
+export async function loadTypes(): Promise<void> {
+  const to = dbx.isLoggedIn() ? 'dropbox' : 'local';
+  if (to === where) return void (await store.load());
+  if (to === 'local') {
+    await store.use(localTypeAdapter);
+    where = to;
+    return;
+  }
+  const mine = await localTypeAdapter.read();
+  if (mine?.types?.length) {
+    try {
+      if (where !== 'local') await store.use(localTypeAdapter);
+      await store.use(dropbox, { merge: true });
+      await localTypeAdapter.write({ ...mine, types: [], hiddenBuiltins: [], order: {} });
+      where = to;
+      return;
+    } catch (e) {
+      // 書けないときは、この端末の型を残したまま、読むだけにする
+      console.error(e);
+      toast(`この端末で作った型を Dropbox に足せませんでした。${String((e as Error).message ?? e)}`, { error: true, ms: 5000 });
+    }
+  }
+  await store.use(dropbox);
+  where = to;
+}
+
+/* ---------- 続きの記録（この端末だけ。写真は残さず、どの写真を使ったかだけ） ---------- */
+export interface ShotRef { round: number; name: string }
+/** 作品が使っている写真を、撮影回の番号とファイル名で残す */
+export function refsOf(doc: Doc, rounds = S.rounds): Record<string, ShotRef> {
+  const out: Record<string, ShotRef> = {};
+  for (const l of allPhotos(doc)) {
+    if (!l.shotId || out[l.shotId]) continue;
+    const round = rounds.findIndex((r) => r.shots.some((s) => s.id === l.shotId));
+    if (round >= 0) out[l.shotId] = { round, name: rounds[round].shots.find((s) => s.id === l.shotId)!.name };
+  }
+  return out;
+}
+/** 読み直した写真に当てはめる。見つからない写真の欄は空にして、その数を返す */
+export function relink(doc: Doc, refs: Record<string, ShotRef>): { doc: Doc; miss: number } {
+  let miss = 0;
+  const now = (id: string) => {
+    const r = refs[id];
+    return r && S.rounds[r.round]?.shots.find((s) => s.name === r.name)?.id;
+  };
+  let d = doc;
+  for (const l of allPhotos(doc)) {
+    if (!l.shotId) continue;
+    const id = now(l.shotId) ?? null;
+    if (!id) miss++;
+    d = updateLayers(d, l.id, { shotId: id, blurs: id && l.blurs?.shot === l.shotId ? { ...l.blurs, shot: id } : undefined });
+  }
+  return { doc: d, miss };
+}
+
+const WKEY = 'aligne-assistant-work-v1';
+export interface Work {
+  v: 1;
+  path: string;
+  at: string;
+  sessions: string[];
+  clinicId: string;
+  type: CaseType;
+  doc: Doc;
+  shots: Record<string, ShotRef>;
+  off: string[];
+  o: Opts;
+}
+const works = (): Record<string, Work> => {
+  try {
+    const o = JSON.parse(localStorage.getItem(WKEY) || '{}');
+    return o && typeof o === 'object' ? o : {};
+  } catch {
+    return {};
+  }
+};
+export const loadWork = (path: string): Work | null => {
+  const w = works()[path];
+  return w?.v === 1 && w.doc && w.type ? w : null;
+};
+export function dropWork(path: string) {
+  const o = works();
+  delete o[path];
+  put(o);
+}
+const put = (o: Record<string, Work>) => {
+  try {
+    localStorage.setItem(WKEY, JSON.stringify(o));
+  } catch {
+    /* 残せなくても作業は続けられる */
+  }
+};
+export function saveWork() {
+  const { patient, doc, type } = S;
+  if (!patient || !S.sessions.length || !doc || !type || loading()) return;
+  const keep = new Set(host.recent().map((r) => r.p.path));
+  const o = Object.fromEntries(Object.entries(works()).filter(([p]) => keep.has(p)));
+  o[patient.path] = { v: 1, path: patient.path, at: new Date().toISOString(), sessions: S.sessions, clinicId: entry.clinicId, type, doc, shots: refsOf(doc), off: [...S.off], o: S.o };
+  put(o);
+}
+/** 続きから：読み直した写真を当てはめる */
+export function applyWork(w: Work): number {
+  const { doc, miss } = relink(w.doc, w.shots);
+  S.type = store.find(w.type.id) ?? w.type;
+  S.o = S.rounds[w.o.after] ? w.o : { ...w.o, after: S.o.after };
+  S.hist = [];
+  S.hi = -1;
+  S.sel = null;
+  commit(doc, [...w.off, ...lackOff(doc)]);
+  return miss;
+}

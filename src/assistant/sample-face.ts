@@ -1,9 +1,10 @@
 /**
- * 画面案（lab/assistant.html）で使う仮の写真。canvas で描いた顔で、患者の写真ではない。
+ * canvas で描いた仮の顔。患者の写真ではない。
+ * 型を作る・並べ替える画面や TOP の絵のように、患者を選んでいないときに使う（画面案の lab でも使う）。
  * 向き・大きさ・位置・傾き・明るさを少しずつ変えて、位置合わせと色合わせが本物と同じように働くようにする。
  */
-import type { Angle, Shot } from '../src/classify';
-import { rgbToLab, type Analysis } from '../src/detect';
+import type { Angle, Shot } from '../classify';
+import { rgbToLab, type Analysis } from '../detect';
 
 interface FaceOpt {
   yaw: number;
