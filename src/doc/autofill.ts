@@ -2,7 +2,7 @@
  * 型と写真から作品を作る（写真の自動入れ）。
  * 型の向きの順に、同じ向きの術前・術後を組んで写真欄に入れる。合う写真がない欄は空のままにする。
  */
-import { boardPenalty, makePairs, type Angle, type Pair, type Shot } from '../classify';
+import { boardPenalty, framePenalty, makePairs, wholeFace, type Angle, type Pair, type Shot } from '../classify';
 import { wordOf, type LabelWord } from '../finish';
 import { clinics } from '../profile';
 import type { Part } from '../render';
@@ -42,16 +42,23 @@ const usable = (list: Shot[]) => list.filter((s) => !s.skip);
 const mirror = (a: Angle): Angle => (a.endsWith('L') ? `${a.slice(0, -1)}R` : a.endsWith('R') ? `${a.slice(0, -1)}L` : a) as Angle;
 
 /** その向きに入れる写真。組める相手がいなければ、ある方だけ */
-type Picks = (angle: Angle) => { before: Shot | null; after: Shot | null };
+type Picks = (angle: Angle, part?: Part | null) => { before: Shot | null; after: Shot | null };
 function picker(shots: ShotSet): Picks {
   const before = usable(shots.before);
   const after = usable(shots.after);
-  const pairs = new Map<Angle, Pair>(makePairs(before, after).map((p) => [p.angle, p]));
-  const first = (list: Shot[], a: Angle) => list.filter((s) => s.angle === a).sort((x, y) => boardPenalty(x) - boardPenalty(y))[0] ?? null;
-  return (a) => {
-    const p = pairs.get(a);
-    return p ? { before: p.before, after: p.after } : { before: first(before, a), after: first(after, a) };
+  const make = (whole: boolean) => {
+    const pairs = new Map<Angle, Pair>(makePairs(before, after, whole).map((p) => [p.angle, p]));
+    const cost = (s: Shot) => boardPenalty(s) + (whole ? framePenalty(s) : 0);
+    const first = (list: Shot[], a: Angle) => list.filter((s) => s.angle === a).sort((x, y) => cost(x) - cost(y))[0] ?? null;
+    return (a: Angle) => {
+      const p = pairs.get(a);
+      return p ? { before: p.before, after: p.after } : { before: first(before, a), after: first(after, a) };
+    };
   };
+  // 顔全体の欄と、部位に寄る欄では、向いている写真が違う（寄る欄は寄って撮った写真でよい）
+  const face = make(true);
+  let close: ReturnType<typeof make> | null = null;
+  return (a, part) => (wholeFace(part) ? face(a) : (close ??= make(false))(a));
 }
 
 /**
@@ -64,13 +71,17 @@ export function anglesFor(type: CaseType, shots: ShotSet, o: Pick<FillOptions, '
 function chooseAngles(type: CaseType, pick: Picks, o: Pick<FillOptions, 'angles' | 'part'>): Angle[] {
   if (o.angles?.length) return o.angles;
   if (!type.builtin) return type.angles;
-  const score = (list: Angle[]) => list.map(pick).reduce((n, p) => n + (p.before && p.after ? 100 : p.before || p.after ? 1 : 0), 0);
+  const part = partOf(type, o);
+  const score = (list: Angle[]) => list.map((a) => pick(a, part)).reduce((n, p) => n + (p.before && p.after ? 100 : p.before || p.after ? 1 : 0), 0);
   const best = (lists: Angle[][]) => lists.reduce((m, l) => (score(l) > score(m) ? l : m));
   const choices = BUILTIN_PICK_ONE[type.id];
   if (choices) return best(choices.map((a) => [a]));
   const base = o.part && BUILTIN_PART[type.id] ? PART_ANGLES[o.part] : type.angles;
   return best([base, base.map(mirror)]);
 }
+
+/** 型の寄る部位（指定があればそれ、なければ初めからの型の初期値。写真欄ごとの部位は slot.part） */
+const partOf = (type: CaseType, o: Pick<FillOptions, 'part'>): Part | null => (o.part !== undefined ? o.part : ((type.builtin && BUILTIN_PART[type.id]) || null));
 
 /** 写真に入れる言葉（院の言葉づかい） */
 export function labelTextFor(role: 'before' | 'after', o: Pick<FillOptions, 'clinicId' | 'labelWord' | 'afterLabel' | 'beforeLabel'> = {}): string {
@@ -89,7 +100,7 @@ const unitKey = (s: CaseTypeSlot, i: number) => s.pairId ?? (s.role === 'single'
 export function docFromType(type: CaseType, shots: ShotSet, o: FillOptions = {}): Doc {
   const pick = picker(shots);
   const angles = chooseAngles(type, pick, o);
-  const part = o.part !== undefined ? o.part : ((type.builtin && BUILTIN_PART[type.id]) || null);
+  const typePart = partOf(type, o);
 
   // 向きが決まっていない組に、向きを順番に入れていく。1 回で入りきらなければ、同じ形のページをくり返す
   const free = [...new Set(type.slots.flatMap((s, i) => (s.angleHint ? [] : [unitKey(s, i)])))];
@@ -102,7 +113,9 @@ export function docFromType(type: CaseType, shots: ShotSet, o: FillOptions = {})
     const layers = type.slots.map((s, i): PhotoLayer => {
       const key = unitKey(s, i);
       const angle: Angle | undefined = s.angleHint ?? angles[r * free.length + free.indexOf(key)];
-      const p = angle ? pick(angle) : { before: null, after: null };
+      // 写真欄に部位が決めてあればそれ（自分で作った型）。画面で選び直したときはそちらを優先
+      const part = o.part !== undefined ? o.part : (s.part ?? typePart);
+      const p = angle ? pick(angle, part) : { before: null, after: null };
       const side = s.role !== 'single' ? s.role : p.after || !p.before ? 'after' : 'before';
       const shot = p[side];
       if (shot) filled = true;

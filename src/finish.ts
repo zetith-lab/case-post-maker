@@ -473,7 +473,7 @@ const scaleM = (m: Mat, k: number): Mat => [m[0] * k, m[1] * k, m[2] * k, m[3] *
 /** cells[0] の顔に重ねる形で、i 番目の写真の変換（手での調整は写真ごとに独立）。part があればその部位に寄る */
 export function cellMatrix(cells: Side[], i: number, angle: Angle, rule: Layout, CW: number, CH: number, part?: Part | null): Mat {
   const p: PairState = { angle, before: cells[0], after: cells[i], part };
-  return sideMatrix(p, i === 0 ? 'before' : 'after', rule, CW, CH);
+  return sideMatrix(p, i === 0 ? 'before' : 'after', rule, CW, CH, undefined, cells);
 }
 /** cells[0] を基準にした色合わせ（2枚のときは暗い方を、3枚以上は基準以外を基準へ） */
 export function cellXfer(cells: Side[], i: number, strength: number) {

@@ -5,7 +5,7 @@
  */
 import './style.css';
 import { analyze, loadModels, rotated, uprightRotation } from './detect';
-import { ANGLES, ANGLE_LABEL, SKIP_LABEL, boardPenalty, classify, hasBoard, makePairs, poseDistance, shotLabel, type Angle, type Shot } from './classify';
+import { ANGLES, ANGLE_LABEL, SKIP_LABEL, boardPenalty, classify, framePenalty, hasBoard, makePairs, poseDistance, shotLabel, wholeFace, type Angle, type Shot } from './classify';
 import { PART_LABEL, newSide, type Layout, type PairState, type Part, type Side } from './render';
 import { PROGRESS_OPTIONS, buildPrompt, progressText, type Progress, type PromptInput } from './prompt';
 import { loadSettings, saveSettings } from './settings';
@@ -1076,7 +1076,7 @@ function buildPairs() {
   // 縦長すぎる出力（ストーリーズなど）は上下、それ以外は左右に並べる
   const C = F.contentSize(fin);
   const lay: Layout = C.w / C.h < 0.7 ? 'tb' : 'lr';
-  pairs = makePairs(usable(rounds[beforeIdx()].shots), usable(rounds[afterIdx].shots)).map((p) => ({
+  pairs = makePairs(usable(rounds[beforeIdx()].shots), usable(rounds[afterIdx].shots), wholeFace(purpose === 'part' ? partSel : null)).map((p) => ({
     angle: p.angle,
     before: newSide(p.before),
     after: newSide(p.after),
@@ -1452,7 +1452,7 @@ function bestShot(r: Round, angle: Angle, ref?: Shot) {
   const same = usable(r.shots).filter((s) => s.angle === angle);
   const list = same.length ? same : [];
   if (!list.length) return null;
-  const cost = (s: Shot) => (ref ? poseDistance(s, ref) : 0) + boardPenalty(s);
+  const cost = (s: Shot) => (ref ? poseDistance(s, ref) : 0) + boardPenalty(s) + framePenalty(s);
   return list.slice().sort((x, y) => cost(x) - cost(y))[0];
 }
 function sheetAngles() {
