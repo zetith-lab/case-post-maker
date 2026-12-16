@@ -142,6 +142,8 @@ export interface LogoLayer extends LayerBase {
   kind: 'logo';
   /** finish.ts の LOGO_SHAPES の id（public/logos） */
   logoId: string;
+  /** 色を変えられるロゴの色（無ければ白） */
+  color?: string;
 }
 
 export type Layer = PhotoLayer | TextLayer | ShapeLayer | ImageLayer | LogoLayer;

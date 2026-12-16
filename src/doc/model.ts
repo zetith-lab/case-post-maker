@@ -439,7 +439,7 @@ function normalizeLayer(x: unknown, page: Page): Layer | null {
     case 'image':
       return { ...base, kind: 'image', src: str(x.src, ''), clip: oneOf(x.clip, ['none', 'circle', 'rounded', 'square'] as const, 'none'), radius: toNum(x.radius, 0, 0), border: line(x.border) };
     case 'logo':
-      return { ...base, kind: 'logo', logoId: str(x.logoId, dl.logoId) };
+      return { ...base, kind: 'logo', logoId: str(x.logoId, dl.logoId), ...(typeof x.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(x.color) ? { color: x.color } : {}) };
   }
 }
 
