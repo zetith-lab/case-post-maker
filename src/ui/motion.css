@@ -1,0 +1,78 @@
+/* 画面の小さな動き（docs/spec/画面の小さな動き.md）。色は style.css の変数を使う */
+:root { --m-fast: 120ms; --m-mid: 200ms; --m-ease: cubic-bezier(.2,.8,.2,1); }
+
+/* 01 ボタンプレス */
+button, .m-press { transition: transform var(--m-fast) var(--m-ease), background-color var(--m-mid), opacity var(--m-mid); }
+button:active:not(:disabled), .m-press:active { transform: scale(.96); }
+
+/* 02 トグルスイッチ */
+.m-switch { position: relative; width: 44px; height: 26px; border-radius: 13px; background: var(--sf2); border: 0; padding: 0; flex: none; cursor: pointer; transition: background-color var(--m-mid); }
+.m-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--fg); transition: transform var(--m-mid) var(--m-ease); }
+.m-switch[aria-checked="true"] { background: var(--ac); }
+.m-switch[aria-checked="true"]::after { transform: translateX(18px); background: var(--ac-ink); }
+
+/* 03 いいね・05 チェック・11 完了の ✓ が弾む */
+@keyframes m-pop { 0% { transform: scale(.4); opacity: 0 } 60% { transform: scale(1.15); opacity: 1 } 100% { transform: scale(1) } }
+.m-pop { animation: m-pop 260ms var(--m-ease) both; }
+
+/* 04 プログレスリング（--p: 0〜1） */
+.m-ring { --p: 0; width: 28px; height: 28px; border-radius: 50%; flex: none;
+  background: conic-gradient(var(--ac) calc(var(--p) * 360deg), var(--sf2) 0);
+  -webkit-mask: radial-gradient(circle, transparent 9px, #000 10px); mask: radial-gradient(circle, transparent 9px, #000 10px); transition: --p var(--m-mid); }
+
+/* 11 ローディング → 完了 */
+.m-spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--sf2); border-top-color: var(--ac); animation: m-rot 800ms linear infinite; flex: none; }
+@keyframes m-rot { to { transform: rotate(360deg) } }
+
+/* 07 送信アニメ（ボタンの中身が「保存しました ✓」に変わる） */
+.m-sent { background: var(--ac) !important; color: var(--ac-ink) !important; }
+
+/* 08 スケルトンスクリーン */
+.m-skel { position: relative; overflow: hidden; background: var(--sf2); border-radius: 8px; min-height: 14px; }
+.m-skel::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.08), transparent); animation: m-shimmer 1.2s infinite; }
+@keyframes m-shimmer { to { transform: translateX(100%) } }
+
+/* 09 トースト（上から短く） */
+.m-toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 14px); z-index: 60; transform: translate(-50%, -140%);
+  display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 12px; background: var(--fg); color: var(--bg);
+  font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.35); transition: transform var(--m-mid) var(--m-ease); max-width: calc(100vw - 32px); }
+.m-toast.on { transform: translate(-50%, 0); }
+.m-toast button { border: 0; background: none; color: #8a6418; font-weight: 700; }
+.m-toast.err { background: var(--danger); color: #fff; }
+.m-toast.err button { color: #fff; }
+
+/* 10 リップル */
+.m-ripple-host { position: relative; overflow: hidden; }
+.m-ripple { position: absolute; border-radius: 50%; background: currentColor; opacity: .18; transform: scale(0); pointer-events: none; animation: m-ripple 450ms var(--m-ease) forwards; }
+@keyframes m-ripple { to { transform: scale(1); opacity: 0 } }
+
+/* 12 シェイク */
+@keyframes m-shake { 0%,100% { transform: translateX(0) } 20%,60% { transform: translateX(-6px) } 40%,80% { transform: translateX(6px) } }
+.m-shake { animation: m-shake 320ms ease both; }
+.m-invalid { outline: 2px solid var(--danger); outline-offset: 1px; }
+
+/* 13 通知バッジ */
+.m-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: color-mix(in srgb, var(--ac) 22%, transparent); color: var(--ac); }
+
+/* 14 プルトゥリフレッシュ */
+.m-pull { height: 0; display: flex; justify-content: center; align-items: flex-end; overflow: hidden; color: var(--mu); font-size: 13px; transition: height var(--m-mid); }
+
+/* 15 ボトムシート */
+.m-sheet-back { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.45); opacity: 0; transition: opacity var(--m-mid); }
+.m-sheet-back.on { opacity: 1; }
+.m-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 51; max-height: 80vh; overflow: auto; background: var(--sf); border-radius: 18px 18px 0 0;
+  padding: 10px 16px calc(env(safe-area-inset-bottom) + 16px); transform: translateY(100%); transition: transform var(--m-mid) var(--m-ease); }
+.m-sheet.on { transform: translateY(0); }
+.m-sheet::before { content: ''; display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--sf2); margin: 0 auto 10px; }
+
+/* 16 フローティングラベル（<label class="m-float"><input placeholder=" "><span>名前</span></label>） */
+.m-float { position: relative; display: block; }
+.m-float input, .m-float textarea { width: 100%; padding: 20px 12px 6px; }
+.m-float span { position: absolute; left: 12px; top: 14px; color: var(--mu); pointer-events: none; transition: transform var(--m-mid) var(--m-ease), font-size var(--m-mid); transform-origin: left top; }
+.m-float input:focus + span, .m-float input:not(:placeholder-shown) + span,
+.m-float textarea:focus + span, .m-float textarea:not(:placeholder-shown) + span { transform: translateY(-9px) scale(.78); color: var(--ac); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}
