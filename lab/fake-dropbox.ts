@@ -9,7 +9,7 @@ import { fakeRound } from '../src/assistant/sample-face';
 import { REAL_SETS } from './real-photos';
 
 export const files = new Map<string, () => Promise<Blob>>();
-/** 失敗させたいとき：'upload'（書けない）・'scope'（権限なし）・'thumb'（写真が読めない）と、あと何回失敗させるか */
+/** 失敗させたいとき：'upload'（書けない）・'scope'（権限なし）・'thumb'（小さい写真が取れない → 元の写真で読み直す）・'read'（どちらも読めない）と、あと何回失敗させるか */
 export const fail: { what: string; times: number; after: number } = { what: '', times: 0, after: 0 };
 export const opt = { wait: 60 };
 const ROOT = '/症例写真';
@@ -54,7 +54,11 @@ export async function install(o: { real?: string } = {}) {
     ] as const)
       for (const [i, s] of fakeRound(`fake-${name}`, { ...look, skin: [...look.skin] as [number, number, number] }).entries())
         files.set(`${DIR}/${name}/IMG_${String(i + 1).padStart(3, '0')}.JPG`, () => new Promise((r) => s.photo.toBlob((b) => r(b!), 'image/jpeg', 0.95)));
-  localStorage.setItem('case-post-maker-dropbox-v2', JSON.stringify({ refresh: 'fake' }));
+  // にせのログインを端末に残さない（残すと、次に開いたとき本物の Dropbox に問い合わせてしまう）
+  const KEY = 'case-post-maker-dropbox-v2';
+  const mine = localStorage.getItem(KEY);
+  localStorage.setItem(KEY, JSON.stringify({ refresh: 'fake' }));
+  if (!mine?.includes('"fake"')) addEventListener('pagehide', () => (mine === null ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, mine)), { once: true });
   window.fetch = fake;
 }
 const realFetch = window.fetch.bind(window);
@@ -73,12 +77,12 @@ const fake: typeof fetch = async (input, init) => {
     case '2/files/list_folder': return json({ entries: list(arg.path, !!arg.recursive), has_more: false });
     case '2/files/get_thumbnail_batch': {
       const entries = [];
-      for (const e of arg.entries as { path: string }[]) entries.push(failing('thumb') ? { '.tag': 'failure' } : { '.tag': 'success', thumbnail: await b64(await files.get(e.path)!()) });
+      for (const e of arg.entries as { path: string }[]) entries.push(failing('thumb') || fail.what === 'read' && fail.times > 0 ? { '.tag': 'failure' } : { '.tag': 'success', thumbnail: await b64(await files.get(e.path)!()) });
       return json({ entries });
     }
     case '2/files/download': {
       const f = files.get(arg.path);
-      if (!f || failing('download')) return json({ error_summary: 'path/not_found/' }, 409);
+      if (!f || failing('download') || failing('read')) return json({ error_summary: 'path/not_found/' }, 409);
       return new Response(await f());
     }
     case '2/files/upload': {
