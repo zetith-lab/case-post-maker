@@ -1,0 +1,582 @@
+/** 真ん中のキャンバス: 描く・押して選ぶ・動かす・大きさ・回転・目安線・拡大縮小・その場で文字を打つ */
+import type { Layer, Page, RenderCtx, TextLayer } from '../doc/types';
+import { renderPage } from './deps';
+import { esc, ic } from './dom';
+import { aabb, clamp, fitText, hit, isLine, mapLayers, moveBy, normDeg, rot, rotateAbout, scaleAbout, setEdge, union } from './ops';
+import type { Box } from './ops';
+import type { Ed } from './state';
+
+const PAD = 56;
+const MAX_PX = 9e6;
+type Edge = 'l' | 'r' | 't' | 'b';
+interface Gesture {
+  /** 動かす前のページ。途中の値は必ずここから計算する */
+  base: Page;
+  ids: Set<string>;
+  sx: number; sy: number; cx: number; cy: number;
+  /** まだ動かしたとみなさない間は false（押しただけ） */
+  on: boolean;
+  slop: number;
+  move(x: number, y: number, e: PointerEvent): void;
+  /** 動かさずに離したとき */
+  tap?(): void;
+  /** ページを直さない操作（画面を動かす・囲んで選ぶ） */
+  free?: boolean;
+}
+
+export interface Stage {
+  el: HTMLElement;
+  zoomBy(k: number): void;
+  fit(): void;
+  startText(id: string): void;
+  endText(): void;
+  repaint(): void;
+  destroy(): void;
+}
+
+export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; pickPhoto(id: string): void; locked(): void }): Stage {
+  const el = document.createElement('div');
+  el.className = 'mn-stage';
+  el.innerHTML = `<div class="mn-pad"><div class="mn-page"><canvas></canvas><div class="mn-ov"><div class="mn-deco"></div></div></div></div>
+    <div class="mn-crop" hidden><span>写真をドラッグして動かす</span><button data-crop-ok>${ic('check', 16)}完了</button></div>`;
+  const pad = el.querySelector<HTMLElement>('.mn-pad')!;
+  const pageEl = el.querySelector<HTMLElement>('.mn-page')!;
+  const cv = pageEl.querySelector('canvas')!;
+  const ov = pageEl.querySelector<HTMLElement>('.mn-ov')!;
+  /** 枠・目安線だけを描き直す入れ物（文字の欄は外さない。外すと入力が終わってしまう） */
+  const deco = ov.querySelector<HTMLElement>('.mn-deco')!;
+  const cropBar = el.querySelector<HTMLElement>('.mn-crop')!;
+  const g2 = cv.getContext('2d')!;
+
+  /* ---------- 大きさ ---------- */
+  let z = 1;
+  let fitting = true;
+  const layout = () => {
+    const p = ed.page;
+    pageEl.style.width = `${p.w * z}px`;
+    pageEl.style.height = `${p.h * z}px`;
+    on.zoom(z);
+  };
+  const fit = () => {
+    const p = ed.page;
+    const w = el.clientWidth - PAD * 2, hh = el.clientHeight - PAD * 2;
+    if (w <= 0 || hh <= 0) return;
+    z = clamp(Math.min(w / p.w, hh / p.h), 0.05, 4);
+    fitting = true;
+    layout();
+    el.scrollTo((pad.scrollWidth - el.clientWidth) / 2, (pad.scrollHeight - el.clientHeight) / 2);
+    paint();
+  };
+  /** 画面の (cx, cy) の下にある絵を動かさずに拡大縮小する */
+  const zoomTo = (nz: number, cx?: number, cy?: number) => {
+    const s = el.getBoundingClientRect();
+    cx ??= s.left + s.width / 2;
+    cy ??= s.top + s.height / 2;
+    const r = pageEl.getBoundingClientRect();
+    const px = (cx - r.left) / z, py = (cy - r.top) / z;
+    z = clamp(nz, 0.05, 5);
+    fitting = false;
+    layout();
+    const r2 = pageEl.getBoundingClientRect();
+    el.scrollLeft += r2.left + px * z - cx;
+    el.scrollTop += r2.top + py * z - cy;
+    paint();
+  };
+  const ro = new ResizeObserver(() => (fitting ? fit() : paint()));
+  ro.observe(el);
+
+  /* ---------- 描画 ---------- */
+  let raf = 0;
+  let guides: { v: number[]; h: number[] } = { v: [], h: [] };
+  let badge = '';
+  let marquee: Box | null = null;
+  let cache: { below: HTMLCanvasElement; above: HTMLCanvasElement | null; ids: Set<string>; key: string } | null = null;
+  const paint = () => {
+    if (!raf) raf = requestAnimationFrame(draw);
+  };
+  const scaleNow = (p: Page) => Math.min(z * (window.devicePixelRatio || 1), Math.sqrt(MAX_PX / (p.w * p.h)), 2);
+  const draw = () => {
+    raf = 0;
+    if (!el.isConnected) return;
+    const p0 = ed.page;
+    const p = ed.editing ? { ...p0, layers: p0.layers.filter((l) => l.id !== ed.editing) } : p0;
+    const scale = scaleNow(p);
+    const key = `${p.id}/${scale}`;
+    // 動かしている間は、動かさないものを描きためて使い回す（写真が多くても重くならない）
+    const ids = gest?.on && !gest.free ? gest.ids : null;
+    if (ids && cache?.key !== key) {
+      const idx = p.layers.flatMap((l, i) => (ids.has(l.id) ? [i] : []));
+      const a = idx[0], b = idx[idx.length - 1];
+      if (idx.length && b - a + 1 === idx.length) {
+        const up = p.layers.slice(b + 1);
+        cache = {
+          key, ids,
+          below: renderPage({ ...p, layers: p.layers.slice(0, a) }, ctx, { scale }),
+          above: up.some((l) => !l.hidden) ? renderPage({ ...p, bg: null, bgImage: null, layers: up }, ctx, { scale }) : null,
+        };
+      }
+    }
+    if (!ids) cache = null;
+    const pics = cache
+      ? [cache.below, renderPage({ ...p, bg: null, bgImage: null, layers: p.layers.filter((l) => cache!.ids.has(l.id)) }, ctx, { scale }), cache.above]
+      : [renderPage(p, ctx, { scale })];
+    const first = pics[0]!;
+    if (cv.width !== first.width || cv.height !== first.height) {
+      cv.width = first.width;
+      cv.height = first.height;
+    } else g2.clearRect(0, 0, cv.width, cv.height);
+    pics.forEach((x) => x && g2.drawImage(x, 0, 0));
+    overlay();
+  };
+
+  /* ---------- 選択の枠 ---------- */
+  const handlesOf = (l: Layer): { corners: boolean; edges: Edge[] } => {
+    if (isLine(l)) return { corners: false, edges: ['l', 'r'] };
+    if (l.kind === 'text') return { corners: true, edges: l.vertical ? ['t', 'b'] : ['l', 'r'] };
+    if (l.kind === 'logo' || (l.kind === 'image' && (l.clip === 'none' || l.clip === 'circle'))) return { corners: true, edges: [] };
+    return { corners: true, edges: ['l', 'r', 't', 'b'] };
+  };
+  const boxHtml = (b: Box, deg: number, cls: string, inner = '') =>
+    `<div class="mn-box ${cls}" style="left:${b.x * z}px;top:${b.y * z}px;width:${b.w * z}px;height:${b.h * z}px;transform:rotate(${deg}deg)">${inner}</div>`;
+  const handleHtml = (b: Box, hs: { corners: boolean; edges: Edge[] }) => {
+    const w = b.w * z, hh = b.h * z;
+    return (
+      (hs.corners ? ['tl', 'tr', 'bl', 'br'].map((c) => `<i class="mn-hd c ${c}" data-h="${c}"></i>`).join('') : '') +
+      hs.edges
+        .filter((e) => !hs.corners || (e === 'l' || e === 'r' ? hh : w) > 46)
+        .map((e) => `<i class="mn-hd e ${e}" data-h="${e}"></i>`)
+        .join('') +
+      `<i class="mn-hd rot" data-h="rot">${ic('rotate', 16)}</i>`
+    );
+  };
+  const overlay = () => {
+    const sel = ed.selected;
+    let s = '';
+    const busy = gest?.on && !gest.free;
+    if (ed.crop) {
+      const l = ed.layer(ed.crop);
+      if (l) s += boxHtml(l, l.rot, 'crop', '<u></u>');
+    } else if (ed.editing) {
+      /* 文字の欄だけ見せる */
+    } else if (sel.length === 1) {
+      const l = sel[0];
+      s += boxHtml(l, l.rot, (l.locked ? 'locked ' : '') + (l.hidden ? 'ghost' : ''), l.locked || l.hidden ? '' : handleHtml(l, handlesOf(l)));
+    } else if (sel.length) {
+      s += sel.map((l) => boxHtml(l, l.rot, 'sub')).join('');
+      const b = union(sel.map(aabb));
+      const free = sel.some((l) => !l.locked);
+      s += boxHtml(b, 0, 'multi', free ? handleHtml(b, { corners: true, edges: [] }) : '');
+    }
+    const p = ed.page;
+    s += guides.v.map((x) => `<b class="mn-g v" style="left:${x * z}px"></b>`).join('') + guides.h.map((y) => `<b class="mn-g h" style="top:${y * z}px"></b>`).join('');
+    if (marquee) s += boxHtml(marquee, 0, 'marq');
+    if (busy && badge && sel.length) {
+      const b = union(sel.map(aabb));
+      s += `<span class="mn-badge" style="left:${clamp(b.x + b.w / 2, 0, p.w) * z}px;top:${(b.y + b.h) * z + 12}px">${esc(badge)}</span>`;
+    }
+    deco.innerHTML = s;
+    cropBar.hidden = !ed.crop;
+  };
+
+  /* ---------- 目安線 ---------- */
+  const targets = (p: Page, ids: Set<string>) => {
+    const xs = [0, p.w / 2, p.w], ys = [0, p.h / 2, p.h];
+    for (const l of p.layers) {
+      if (ids.has(l.id) || l.hidden) continue;
+      const b = aabb(l);
+      xs.push(b.x, b.x + b.w / 2, b.x + b.w);
+      ys.push(b.y, b.y + b.h / 2, b.y + b.h);
+    }
+    return { xs, ys };
+  };
+  const snap1 = (vals: number[], T: number[]) => {
+    const lim = 6 / z;
+    let best = Infinity, line = 0;
+    for (const v of vals) for (const t of T) if (Math.abs(t - v) < Math.abs(best)) (best = t - v), (line = t);
+    return Math.abs(best) <= lim ? { d: best, line: [line] } : { d: 0, line: [] as number[] };
+  };
+
+  /* ---------- 操作 ---------- */
+  let gest: Gesture | null = null;
+  const pts = new Map<number, PointerEvent>();
+  let pinch: { d: number; z: number; mx: number; my: number; zoom0?: number } | null = null;
+  const at = (e: { clientX: number; clientY: number }): [number, number] => {
+    const r = pageEl.getBoundingClientRect();
+    return [(e.clientX - r.left) / z, (e.clientY - r.top) / z];
+  };
+  const begin = (e: PointerEvent, ids: Set<string>, move: Gesture['move'], more: Partial<Gesture> = {}) => {
+    const [x, y] = at(e);
+    gest = { base: ed.page, ids, sx: x, sy: y, cx: e.clientX, cy: e.clientY, on: false, slop: e.pointerType === 'mouse' ? 3 : 7, move, ...more };
+  };
+  const free = () => new Set(ed.selected.filter((l) => !l.locked).map((l) => l.id));
+  const put = (f: (l: Layer) => Layer) => {
+    const g = gest!;
+    ed.edit(() => mapLayers(g.base, g.ids, f), true);
+  };
+
+  const startMove = (e: PointerEvent, tap?: () => void) => {
+    const ids = free();
+    const base = ed.page;
+    const b0 = ids.size ? union(base.layers.filter((l) => ids.has(l.id)).map(aabb)) : null;
+    const T = targets(base, ids);
+    begin(e, ids, (x, y, ev) => {
+      if (!b0) return;
+      let dx = x - gest!.sx, dy = y - gest!.sy;
+      if (ev.shiftKey) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0);
+      const bx = b0.x + dx, by = b0.y + dy;
+      const a = snap1([bx, bx + b0.w / 2, bx + b0.w], T.xs), b = snap1([by, by + b0.h / 2, by + b0.h], T.ys);
+      guides = { v: a.line, h: b.line };
+      badge = `${Math.round(bx + a.d)}, ${Math.round(by + b.d)}`;
+      put((l) => moveBy(l, dx + a.d, dy + b.d));
+    }, { tap });
+    if (!ids.size) gest!.move = () => {};
+  };
+
+  const startHandle = (e: PointerEvent, k: string) => {
+    const ids = free();
+    const L = ed.page.layers.filter((l) => ids.has(l.id));
+    if (!L.length) return;
+    const one = L.length === 1 && ed.sel.size === 1 ? L[0] : null;
+    const deg = one?.rot ?? 0;
+    const b: Box = one ?? union(ed.selected.map(aabb));
+    const mx = b.x + b.w / 2, my = b.y + b.h / 2;
+    if (k === 'rot') {
+      const [sx, sy] = at(e);
+      const a0 = Math.atan2(sy - my, sx - mx);
+      begin(e, ids, (x, y, ev) => {
+        let d = ((Math.atan2(y - my, x - mx) - a0) * 180) / Math.PI;
+        let r = normDeg(deg + d);
+        const step = ev.shiftKey ? 15 : 45;
+        const near = Math.round(r / step) * step;
+        if (ev.shiftKey || Math.abs(r - near) < 3) r = near;
+        r = Math.round(r * 10) / 10;
+        d = r - deg;
+        badge = `${normDeg(r)}°`;
+        put((l) => rotateAbout(l, d, mx, my));
+      });
+    } else if (k.length === 2) {
+      const ux = k[1] === 'l' ? -1 : 1, uy = k[0] === 't' ? -1 : 1;
+      const [vx, vy] = rot((ux * b.w) / 2, (uy * b.h) / 2, deg);
+      const ax = mx - vx, ay = my - vy; // 反対の角（動かさない）
+      const len2 = 4 * (vx * vx + vy * vy);
+      const min = Math.max(...L.map((l) => 8 / Math.min(l.w, l.h)), 0.02);
+      begin(e, ids, (x, y) => {
+        const px = mx + vx + x - gest!.sx - ax, py = my + vy + y - gest!.sy - ay;
+        const s = Math.max(min, (px * 2 * vx + py * 2 * vy) / len2);
+        badge = one?.kind === 'text' ? `文字 ${Math.round(one.size * s)}` : `${Math.round(b.w * s)} × ${Math.round(b.h * s)}`;
+        put((l) => scaleAbout(l, s, ax, ay));
+      });
+    } else if (one) {
+      const edge = k as Edge;
+      const hz = edge === 'l' || edge === 'r';
+      const sg = edge === 'l' || edge === 't' ? -1 : 1;
+      const T = targets(ed.page, ids);
+      begin(e, ids, (x, y) => {
+        const [dx, dy] = rot(x - gest!.sx, y - gest!.sy, -deg);
+        let d = (hz ? dx : dy) * sg;
+        guides = { v: [], h: [] };
+        if (!deg) {
+          const now = (hz ? one.x : one.y) + (sg > 0 ? (hz ? one.w : one.h) : 0) + d * sg;
+          const s = snap1([now], hz ? T.xs : T.ys);
+          d += s.d * sg;
+          guides = hz ? { v: s.line, h: [] } : { v: [], h: s.line };
+        }
+        const size = Math.max(one.kind === 'text' ? one.size * 1.2 : 8, (hz ? one.w : one.h) + d);
+        put((l) => {
+          const n = setEdge(l, edge, size);
+          return n.kind === 'text' ? fitText(n) : n;
+        });
+        const n = ed.layer(one.id)!;
+        badge = `${Math.round(n.w)} × ${Math.round(n.h)}`;
+      });
+    }
+  };
+
+  /** 枠の中で写真を動かす */
+  const startCrop = (e: PointerEvent, id: string) => {
+    const base = ed.page;
+    begin(e, new Set(base.layers.map((l) => l.id)), (x, y) => {
+      const l = base.layers.find((q) => q.id === id);
+      if (l?.kind !== 'photo') return;
+      const [dx, dy] = rot(x - gest!.sx, y - gest!.sy, -l.rot);
+      ed.doc = { ...ed.doc, pages: ed.doc.pages.map((p, i) => (i === ed.pi ? base : p)) };
+      ed.editPhoto([id], (q) => ({ ...q, adjust: { ...q.adjust, dx: l.adjust.dx + dx / l.w, dy: l.adjust.dy + dy / l.h } }), true);
+      badge = '';
+    });
+  };
+
+  const endGesture = (cancel = false) => {
+    const g = gest;
+    gest = null;
+    guides = { v: [], h: [] };
+    badge = '';
+    marquee = null;
+    cache = null;
+    if (!g) return;
+    if (cancel && g.on && !g.free) ed.edit(() => g.base, true);
+    else if (g.on && !g.free) ed.commit();
+    else if (!g.on && !cancel) g.tap?.();
+    paint();
+  };
+
+  let last = { t: 0, x: 0, y: 0, id: '' };
+  const down = (e: PointerEvent) => {
+    const t = e.target as Element;
+    if (t.closest('.mn-ta') || t.closest('.mn-crop')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // スクロールバーの上は触らない
+    const sr = el.getBoundingClientRect();
+    if (e.clientX - sr.left > el.clientWidth || e.clientY - sr.top > el.clientHeight) return;
+    e.preventDefault();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    if (ed.editing) endText();
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      /* 合成イベントなど */
+    }
+    pts.set(e.pointerId, e);
+    if (pts.size === 2) {
+      endGesture(true);
+      const [a, b] = [...pts.values()];
+      const c = ed.layer(ed.crop);
+      pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, z, mx: (a.clientX + b.clientX) / 2, my: (a.clientY + b.clientY) / 2, zoom0: c?.kind === 'photo' ? c.adjust.zoom : undefined };
+      return;
+    }
+    if (pts.size > 2) return;
+    const hd = t.closest<HTMLElement>('[data-h]');
+    if (hd) return startHandle(e, hd.dataset.h!);
+
+    const [x, y] = at(e);
+    if (ed.crop) {
+      const l = ed.layer(ed.crop);
+      if (l && hit(l, x, y, 0)) return startCrop(e, ed.crop);
+      ed.crop = null;
+      ed.emit('view');
+    }
+    const padPx = (e.pointerType === 'mouse' ? 6 : 16) / z;
+    const under = [...ed.page.layers].reverse().filter((l) => !l.hidden && !l.locked && hit(l, x, y, padPx));
+    const top = under[0];
+    const dbl = e.timeStamp - last.t < 380 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24;
+    // 2 回押したときの相手は、選んでいるものが下にあればそれ（重なりの下のものも直せる）
+    const target = under.find((l) => ed.sel.has(l.id)) ?? top;
+    if (dbl && target && last.id === target.id) {
+      last.t = 0;
+      begin(e, new Set(), () => {}, { free: true, tap: () => open(target) });
+      return;
+    }
+    last = { t: e.timeStamp, x: e.clientX, y: e.clientY, id: target?.id ?? '' };
+    const add = e.shiftKey || e.metaKey || ed.multi;
+    if (!top) {
+      const sl = el.scrollLeft, st = el.scrollTop;
+      const keep = new Set(ed.sel);
+      if (e.pointerType === 'mouse' || ed.multi)
+        begin(e, new Set(), (mx, my) => {
+          const g = gest!;
+          marquee = { x: Math.min(g.sx, mx), y: Math.min(g.sy, my), w: Math.abs(mx - g.sx), h: Math.abs(my - g.sy) };
+          const m = marquee;
+          const got = ed.page.layers
+            .filter((l) => !l.hidden && !l.locked)
+            .filter((l) => {
+              const b = aabb(l);
+              return b.x < m.x + m.w && b.x + b.w > m.x && b.y < m.y + m.h && b.y + b.h > m.y;
+            })
+            .flatMap((l) => ed.withGroup(l.id));
+          ed.select([...(add ? keep : []), ...got]);
+        }, { free: true, tap: () => !add && ed.select([]) });
+      else
+        begin(e, new Set(), (_x, _y, ev) => {
+          el.scrollLeft = sl - (ev.clientX - gest!.cx);
+          el.scrollTop = st - (ev.clientY - gest!.cy);
+        }, { free: true, tap: () => ed.select([]) });
+      return;
+    }
+    if (add) {
+      ed.toggle(ed.withGroup(top.id));
+      if (ed.sel.has(top.id)) startMove(e);
+      return;
+    }
+    // すでに選んでいるものの上なら、そのまま動かせる。動かさずに離したら一番上のものを選び直す
+    if (under.some((l) => ed.sel.has(l.id))) {
+      const others = ed.sel.size > 1 || !ed.sel.has(top.id);
+      const inGroup = !!top.groupId && ed.sel.has(top.id);
+      startMove(e, () => others && !inGroup && ed.select(ed.withGroup(top.id)));
+      return;
+    }
+    ed.select(ed.withGroup(top.id));
+    startMove(e);
+  };
+  const open = (l: Layer) => {
+    if (l.kind === 'text') startText(l.id);
+    else if (l.kind === 'photo') {
+      ed.select([l.id]);
+      if (!l.shotId) on.pickPhoto(l.id);
+      else {
+        ed.crop = l.id;
+        ed.emit('view');
+      }
+    } else ed.select([l.id]);
+  };
+  const moveEv = (e: PointerEvent) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, e);
+    if (pinch && pts.size >= 2) {
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      const mx = (a.clientX + b.clientX) / 2, my = (a.clientY + b.clientY) / 2;
+      const c = ed.layer(ed.crop);
+      if (pinch.zoom0 !== undefined && c) {
+        const v = clamp((pinch.zoom0 * d) / pinch.d, 0.3, 6);
+        ed.editPhoto([c.id], (q) => ({ ...q, adjust: { ...q.adjust, zoom: v } }), true);
+      } else {
+        el.scrollLeft -= mx - pinch.mx;
+        el.scrollTop -= my - pinch.my;
+        zoomTo((pinch.z * d) / pinch.d, mx, my);
+      }
+      pinch.mx = mx;
+      pinch.my = my;
+      return;
+    }
+    const g = gest;
+    if (!g) return;
+    if (!g.on) {
+      if (Math.hypot(e.clientX - g.cx, e.clientY - g.cy) < g.slop) return;
+      g.on = true;
+    }
+    const [x, y] = at(e);
+    g.move(x, y, e);
+    paint();
+  };
+  const up = (e: PointerEvent) => {
+    if (!pts.delete(e.pointerId)) return;
+    if (pinch) {
+      if (pts.size < 2) {
+        if (pinch.zoom0 !== undefined) ed.commit();
+        pinch = null;
+      }
+      return;
+    }
+    endGesture(e.type === 'pointercancel');
+  };
+  el.addEventListener('pointerdown', down);
+  el.addEventListener('pointermove', moveEv);
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  cropBar.querySelector('button')!.onclick = () => {
+    ed.crop = null;
+    ed.emit('view');
+  };
+  el.addEventListener(
+    'wheel',
+    (e) => {
+      const c = ed.layer(ed.crop);
+      if (c?.kind === 'photo') {
+        e.preventDefault();
+        const v = clamp(c.adjust.zoom * Math.exp(-e.deltaY * 0.002), 0.3, 6);
+        ed.editPhoto([c.id], (q) => ({ ...q, adjust: { ...q.adjust, zoom: v } }), true);
+        ed.commitSoon();
+      } else if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        zoomTo(z * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+      }
+    },
+    { passive: false },
+  );
+  // Mac の Safari のトラックパッド
+  let gz = 1;
+  el.addEventListener('gesturestart', (e) => (e.preventDefault(), (gz = z)));
+  el.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    const g = e as Event & { scale: number; clientX: number; clientY: number };
+    if (!pts.size) zoomTo(gz * g.scale, g.clientX, g.clientY);
+  });
+
+  /* ---------- その場で文字を打つ ---------- */
+  const styleText = (ta: HTMLTextAreaElement, l: TextLayer) => {
+    const p = (l.band?.padding ?? 0) * z;
+    const gut = l.bullet === 'none' ? 0 : l.size * 1.2 * z;
+    Object.assign(ta.style, {
+      left: `${l.x * z}px`, top: `${l.y * z}px`, width: `${l.w * z}px`, height: `${l.h * z}px`, transform: `rotate(${l.rot}deg)`,
+      font: `${l.weight} ${l.size * z}px/${l.lineHeight} ${l.font}`, letterSpacing: `${l.letterSpacing * z}px`, color: l.color,
+      background: l.band?.color ?? 'transparent', borderRadius: `${(l.band?.radius ?? 0) * z}px`, padding: `${p}px`, textAlign: l.align,
+      writingMode: l.vertical ? 'vertical-rl' : 'horizontal-tb',
+    });
+    if (gut) ta.style[l.vertical ? 'paddingTop' : 'paddingLeft'] = `${p + gut}px`;
+  };
+  const startText = (id: string) => {
+    const l = ed.layer(id);
+    if (l?.kind !== 'text' || l.locked) return on.locked();
+    endText();
+    ed.crop = null;
+    ed.sel = new Set([id]);
+    ed.editing = id;
+    const ta = document.createElement('textarea');
+    ta.className = 'mn-ta';
+    ta.setAttribute('aria-label', '文字を打つ');
+    ta.value = l.text;
+    styleText(ta, l);
+    ta.oninput = () => {
+      ed.edit((p) => mapLayers(p, new Set([id]), (q) => (q.kind === 'text' ? fitText({ ...q, text: ta.value }) : q)), true);
+      styleText(ta, ed.layer(id) as TextLayer);
+    };
+    ta.onblur = () => endText();
+    ta.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape' && !e.isComposing) endText();
+    };
+    ov.append(ta);
+    ed.emit('sel');
+    ta.focus({ preventScroll: true });
+    ta.select();
+  };
+  const endText = () => {
+    const id = ed.editing;
+    if (!id) return;
+    ed.editing = null;
+    const ta = ov.querySelector<HTMLTextAreaElement>('.mn-ta');
+    if (ta) {
+      ta.onblur = null;
+      ta.remove();
+    }
+    const l = ed.layer(id);
+    // 何も打たなかった文字は残さない
+    if (l?.kind === 'text' && !l.text.trim()) {
+      ed.sel = new Set();
+      ed.edit((p) => ({ ...p, layers: p.layers.filter((q) => q.id !== id) }));
+    } else ed.commit();
+  };
+
+  /* ---------- 変わったとき ---------- */
+  let shown = '';
+  ed.on(() => {
+    const p = ed.page;
+    const k = `${p.id}/${p.w}x${p.h}`;
+    if (k !== shown) {
+      const first = !shown;
+      shown = k;
+      if (!first) fit();
+    }
+    const ta = ov.querySelector<HTMLTextAreaElement>('.mn-ta');
+    const l = ed.layer(ed.editing);
+    if (ta && l?.kind === 'text') {
+      if (ta.value !== l.text) ta.value = l.text;
+      styleText(ta, l);
+    }
+    paint();
+  });
+  shown = `${ed.page.id}/${ed.page.w}x${ed.page.h}`;
+
+  return {
+    el, fit, startText, endText,
+    zoomBy: (k) => zoomTo(z * k),
+    repaint: () => {
+      cache = null;
+      paint();
+    },
+    destroy: () => {
+      ro.disconnect();
+      cancelAnimationFrame(raf);
+    },
+  };
+}
