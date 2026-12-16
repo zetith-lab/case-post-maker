@@ -1,6 +1,6 @@
 /** ③ 画面の状態（作品・選択・取り消し）。作品はイミュータブルなので、丸ごと積むだけで取り消せる */
 import type { Doc, Layer, Page, PhotoLayer, RenderCtx } from '../doc/types';
-import { clamp, docToneUsed, mapLayers, mapPage } from './ops';
+import { clamp, docToneUsed, evenPairs, followSize, mapLayers, mapPage } from './ops';
 
 export interface ShotChoice { id: string; label: string; thumb: HTMLCanvasElement }
 /** live = 途中（ドラッグ中など）、commit = 1 手ぶん終わった、sel = 選択が変わった、view = 表示だけ */
@@ -26,8 +26,8 @@ export class Ed {
   private timer = 0;
 
   constructor(doc: Doc, readonly ctx: RenderCtx, readonly shots: ShotChoice[]) {
-    this.doc = doc;
-    this.hist = [{ doc, pi: 0, sel: [] }];
+    this.doc = evenPairs(doc);
+    this.hist = [{ doc: this.doc, pi: 0, sel: [] }];
   }
   on(f: (c: Change) => void) {
     this.subs.push(f);
@@ -56,11 +56,17 @@ export class Ed {
     this.setDoc(mapPage(this.doc, this.pi, f), live);
   }
   editSel(f: (l: Layer) => Layer, live = false) {
-    this.edit((p) => mapLayers(p, this.sel, f), live);
+    this.put(this.doc, this.sel, f, live);
+  }
+  /** from の作品から計算し直す（ドラッグ中は始めたときの作品を渡す）。link のとき、ペアの相手の枠の大きさもそろえる */
+  put(from: Doc, ids: Set<string>, f: (l: Layer) => Layer, live = false) {
+    const now = mapPage(from, this.pi, (p) => mapLayers(p, ids, f));
+    this.setDoc(this.link ? followSize(from, now, ids) : now, live);
   }
   commit() {
     clearTimeout(this.timer);
     this.timer = 0;
+    this.doc = evenPairs(this.doc);
     const now = this.hist[this.hi];
     if (now.doc !== this.doc) {
       this.hist.splice(this.hi + 1);
@@ -139,7 +145,7 @@ export class Ed {
   /**
    * 写真の設定を変える。前後ペアは、
    * - 明るさ・色味・色合わせ: いつも同じ値
-   * - 位置・大きさ・傾き: link のとき、変わった分だけ同じように動かす
+   * - 位置・大きさ・傾き: link のとき、変わった分だけ同じように動かす（枠の大きさは put で）
    * - ぼかし・背景・枠・ラベルの形: link のとき同じ値（ラベルの文字はそれぞれ）
    * 相手は別のページにいることもある（1 枚ずつの書き出し）ので、作品全体から探す。
    */
