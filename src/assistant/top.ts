@@ -18,6 +18,8 @@ const ENT: Record<Mode, [title: string, sub: string, flow: string[]]> = {
   manual: ['手動', '文字・図形・ロゴ・ページまで、自分で組む', ['撮影回', '文字や図形を置く', '書き出し']],
 };
 let query = '';
+/** 患者を読み込んだら検索の文字を消す（次に TOP を開いたとき、最近の患者と続きからが出るように） */
+export const clearQuery = () => void (query = '');
 let who = '';
 /** 入口の絵は毎回同じなので、1 度だけ作る */
 const arts = new Map<Mode, { doc: Doc; pages: number }>();
