@@ -109,6 +109,8 @@ export interface Opts {
   after: number;
   /** 経過の表記（AFTER 1M など） */
   afterLabel: string;
+  /** 画面で打ち直した術後の表記。打ったとおりに入れる（院の言葉づかいに直さない） */
+  word?: string;
 }
 interface Snap { doc: Doc; off: string[]; o: Opts }
 
@@ -176,7 +178,8 @@ export const sampleDoc = (t: CaseType): Doc => docFromType(t, samples(), { clini
 export function labelFor(role: PhotoLayer['role']): PhotoLabel | null {
   const t = S.type!;
   const d = make({ ...t, label: t.label ?? DEF_LABEL }, S.o);
-  return d.pages.flatMap(photosOf).find((l) => l.role === role)?.label ?? null;
+  const l = d.pages.flatMap(photosOf).find((x) => x.role === role)?.label;
+  return l ? { ...l, text: textFor(role) } : null;
 }
 
 export const photosOf = (p: Page): PhotoLayer[] => p.layers.filter((l): l is PhotoLayer => l.kind === 'photo');
@@ -235,7 +238,7 @@ export function rebuild(p: Partial<Opts>) {
   commit(d, off);
 }
 export const textFor = (role: PhotoLayer['role'], o: Opts = S.o) =>
-  labelTextFor(role === 'before' ? 'before' : 'after', { clinicId: entry.clinicId, afterLabel: o.afterLabel });
+  (role !== 'before' && o.word) || labelTextFor(role === 'before' ? 'before' : 'after', { clinicId: entry.clinicId, afterLabel: o.afterLabel });
 
 /* ---------- 取り消し・やり直し ---------- */
 const MAX_HIST = 100;

@@ -84,7 +84,7 @@ function draw() {
   };
   const after = S.rounds[S.o.after];
   const root = view('as-types', () => `${bar('types', 'patient')}<main class="main" style="flex:1">
-      <div class="hd"><h1>${clinicName() ? `${esc(clinicName())}でよく使う型` : 'よく使う型'}</h1><small>${busy || !hasPhotos() ? '' : `${S.patient ? 'この患者' : '選んだ写真'}の${after?.shots.length ? esc(roundShort(after)) : '術前'}を入れた絵です。ラベルは大きめに描いています`}</small></div>${loadLine()}
+      <div class="hd"><h1>${clinicName() ? `${esc(clinicName())}でよく使う型` : 'よく使う型'}</h1><small>${busy || !hasPhotos() ? '' : `${S.patient ? 'この患者' : '選んだ写真'}の${after?.shots.length ? esc(roundShort(after)) : '術前'} を入れた絵です。ラベルは大きめに描いています`}</small></div>${loadLine()}
       <div class="t3">${list.slice(0, 3).map((t, i) => `<button class="t1 ${i ? '' : 'first'}" data-type="${t.id}">${typePic(t, wide ? 232 : 184, wide ? 148 : 118, placeOf(t), true)}
         <span class="tx"><b>${esc(t.name)}</b><span>${placeOf(t).use}</span><small>${files(t)}・${shape(t)}</small><small>${labelWord(t)}・<span class="num">${t.w}×${t.h}</span></small>${note(t)}</span>${i ? '' : '<span class="go">この型で作る</span>'}</button>`).join('')}</div>
       <div class="hd" style="align-items:center"><h3>${rest.length ? 'ほかの型' : ''}</h3><span style="display:flex;gap:24px"><button class="ln s" data-manage>${icon('sliders', 18)}並べ替え・隠す</button><button class="ln" data-new>${icon('plus', 18)}型を作る</button></span></div>

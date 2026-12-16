@@ -21,6 +21,7 @@ interface Out {
   files: File[];
   /** 端末に渡し終えたか（共有シートを閉じたときは false のまま） */
   given: boolean;
+  giving: boolean;
   shared: boolean;
   date: Date;
   saving: boolean;
@@ -144,7 +145,9 @@ function draw() {
   const main = busy
     ? `<span class="ok" data-busy><span data-ring></span><span data-msg>${busy.text}</span></span><button class="sub" data-stop>やめる</button>`
     : r
-      ? r.given
+      ? r.giving && !r.given
+        ? `<span class="ok"><span class="m-spin"></span><span>${num(r.files.length)} 枚を${r.shared ? '渡しています' : 'ダウンロード中'}</span></span>`
+        : r.given
         ? `<span class="ok">${tick}<b>${num(r.files.length)} 枚を${r.shared ? '共有シートに渡しました' : 'ダウンロードしました'}</b></span><button class="sub" data-again>${icon('share', 18)}もう一度${r.shared ? '共有シートを開く' : 'ダウンロード'}</button>`
         : `<button class="go" data-again>${icon('share', 18)}共有シートを開く</button><small>画像はできています。「画像を保存」で写真に入ります</small>`
       : `<button class="go" data-run ${fs.length ? '' : 'disabled'}>${icon('share', 18)}${fs.length} 枚を書き出す</button>`;
@@ -226,7 +229,7 @@ async function run() {
     return;
   }
   busy = null;
-  const r: Out = { doc, off, files, given: false, shared: canShare(files), date: new Date(), saving: false, saved: 0, folder: '', error: '', relogin: false };
+  const r: Out = { doc, off, files, given: false, giving: false, shared: canShare(files), date: new Date(), saving: false, saved: 0, folder: '', error: '', relogin: false };
   out = r;
   if (S.patient) host.pushRecent(S.patient, { lastA: what });
   const save = entry.dropbox && canSave() ? save1(r) : null;
@@ -235,6 +238,9 @@ async function run() {
 }
 /** 端末に渡す。共有シートは、押してから時間がたつと開けないことがある。そのときは、もう一度押してもらう */
 async function give(r: Out) {
+  if (r.giving) return;
+  r.giving = true;
+  if (shown()) draw();
   try {
     await giveFiles(r.files);
     r.given = true;
@@ -245,6 +251,7 @@ async function give(r: Out) {
       toast('画像を渡せませんでした。もう一度押してください', { error: true });
     }
   }
+  r.giving = false;
   if (shown()) draw();
 }
 /** Dropbox の作成済みに保存。途中で失敗したら、次は残りだけを送る */
