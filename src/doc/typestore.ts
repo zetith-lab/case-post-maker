@@ -17,6 +17,8 @@ const stamp = () => new Date().toISOString();
 const isStr = (x: unknown): x is string => typeof x === 'string' && x !== '';
 const strings = (x: unknown): string[] => [...new Set(Array.isArray(x) ? x.filter(isStr) : [])];
 const isAngle = (x: unknown): x is Angle => ANGLES.includes(x as Angle);
+const PARTS = ['eyes', 'mouth', 'nose', 'chin'] as const;
+const isPart = (x: unknown): x is (typeof PARTS)[number] => PARTS.includes(x as (typeof PARTS)[number]);
 const side = (x: unknown): x is number => typeof x === 'number' && x >= MIN_SIDE && x <= MAX_SIDE;
 
 export const emptyTypeFile = (): CaseTypeFile => ({ v: 1, types: [], hiddenBuiltins: [], order: {}, updatedAt: stamp() });
@@ -32,7 +34,7 @@ export function normalizeCaseType(x: unknown): CaseType | null {
     const { x: sx, y: sy, w, h, role } = s;
     if (![sx, sy].every((n) => typeof n === 'number' && Number.isFinite(n)) || !side(w) || !side(h)) return null;
     if (role !== 'before' && role !== 'after' && role !== 'single') return null;
-    slots.push({ x: sx as number, y: sy as number, w, h, role, ...(isStr(s.pairId) ? { pairId: s.pairId } : {}), ...(isAngle(s.angleHint) ? { angleHint: s.angleHint } : {}) });
+    slots.push({ x: sx as number, y: sy as number, w, h, role, ...(isStr(s.pairId) ? { pairId: s.pairId } : {}), ...(isAngle(s.angleHint) ? { angleHint: s.angleHint } : {}), ...(isPart(s.part) ? { part: s.part } : {}) });
   }
   const angles = [...new Set(Array.isArray(x.angles) ? x.angles.filter(isAngle) : [])];
   return {
@@ -48,6 +50,7 @@ export function normalizeCaseType(x: unknown): CaseType | null {
     blackBg: toNum(x.blackBg, 0, 0, 100),
     angles: angles.length ? angles : ['front'],
     clinics: strings(x.clinics),
+    ...(isStr(x.use) ? { use: x.use } : {}),
     ...(isStr(x.note) ? { note: x.note } : {}),
     ...(x.hidden === true ? { hidden: true } : {}),
   };
@@ -173,6 +176,7 @@ export function typeFromLayout(doc: Doc, pageId: string, o: { name?: string; cli
     h: Math.round(l.h),
     role: l.role,
     ...(l.pairId ? { pairId: l.pairId } : {}),
+    ...(l.part ? { part: l.part } : {}),
   });
   // 術前と術後が別々のページに分かれている（別々のファイルの型から作った作品）
   const mates = here.length === 1 && here[0].pairId ? doc.pages.flatMap((p) => photosOf(p).map((l) => ({ p, l }))).filter(({ l }) => l.pairId === here[0].pairId) : [];

@@ -11,7 +11,7 @@
  *
  * このファイルは分担の約束ごと。変えるときは統括（メインのセッション）に相談すること。
  */
-import type { Analysis } from '../detect';
+import type { Analysis, Ellipse } from '../detect';
 import type { Angle } from '../classify';
 
 export const DOC_VERSION = 1;
@@ -82,6 +82,11 @@ export interface PhotoLayer extends LayerBase {
   part?: 'eyes' | 'mouth' | 'nose' | 'chin' | null;
   adjust: PhotoAdjust;
   blurEyes: boolean;
+  /**
+   * 手で動かした目元ぼかしの位置（写真の解析の座標）。無ければ自動で見つけた目の位置。
+   * shot はどの写真の上で動かしたか。写真が入れ替わっていたら使わない（別の写真の位置でぼかして、目が出てしまわないように）
+   */
+  blurs?: { shot: string; eyes: Ellipse[] };
   /** 背景を黒くする強さ 0〜100（0 = そのまま） */
   blackBg: number;
   /** 術前・術後の色をそろえる強さ 0〜1 */
@@ -209,6 +214,8 @@ export interface CaseType {
   angles: Angle[];
   /** この型を出す院（空 = 全院） */
   clinics: string[];
+  /** 使う所（型の絵の「どこに入るか」。例: 'canva' 'story' 'reel' 'feed' 'concern' 'part'） */
+  use?: string;
   /** 例: 「Canva の写真欄 424×565 を測った」 */
   note?: string;
   hidden?: boolean;

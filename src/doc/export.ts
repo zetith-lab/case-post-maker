@@ -1,7 +1,7 @@
 /** 作品の書き出し（ページごとに 1 ファイル）と ZIP。すべて端末の中で行う。 */
 import { zipSync } from 'fflate';
 import { renderPage } from './render';
-import type { Doc, RenderCtx } from './types';
+import type { Doc, Page, RenderCtx } from './types';
 
 export type ExportType = 'image/png' | 'image/jpeg';
 export interface ExportFile {
@@ -13,6 +13,8 @@ export interface ExportOptions {
   onPage?: (done: number, total: number) => void;
   /** 途中でやめる（AbortError を投げる） */
   signal?: AbortSignal;
+  /** ファイル名（拡張子なし）。無ければ <作品名>_<ページ番号> */
+  names?: (page: Page, index: number) => string;
 }
 
 /** ファイル名に使えない文字を除く */
@@ -52,7 +54,8 @@ export async function exportDoc(doc: Doc, ctx: RenderCtx, type: ExportType, opt:
     const c = renderPage(p, ctx, { scale: 1, final: true, pages: doc.pages });
     const blob = await toBlob(c, type);
     c.width = c.height = 0; // メモリをすぐ返す（iPad で多いページのとき）
-    out.push({ name: `${safeName(doc.name)}_${String(i + 1).padStart(digits, '0')}.${ext}`, blob });
+    const base = opt.names ? safeName(opt.names(page, i)) : `${safeName(doc.name)}_${String(i + 1).padStart(digits, '0')}`;
+    out.push({ name: `${base}.${ext}`, blob });
     opt.onPage?.(i + 1, doc.pages.length);
   }
   return out;

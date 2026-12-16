@@ -173,5 +173,5 @@ function chevrons(layers: PhotoLayer[], type: CaseType) {
 export function swapShot(doc: Doc, layerId: string, shotId: string | null): Doc {
   const l = findLayer(doc, layerId)?.layer;
   if (!l || l.kind !== 'photo' || l.shotId === shotId) return doc;
-  return updateLayers(doc, layerId, { shotId, adjust: { zoom: 1, dx: 0, dy: 0, rot: 0 } });
+  return updateLayers(doc, layerId, { shotId, adjust: { zoom: 1, dx: 0, dy: 0, rot: 0 }, blurs: undefined });
 }
