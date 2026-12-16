@@ -11,6 +11,7 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 /** ③ だけで使うアイコン（icons.ts に無いもの） */
 const X: Record<string, string> = {
   rect: '<rect x="4" y="6" width="16" height="12" rx="1"/>',
+  round: '<rect x="4" y="6" width="16" height="12" rx="4.5"/>',
   ellipse: '<circle cx="12" cy="12" r="8"/>',
   line: '<path d="M4 12h16"/>',
   arrow: '<path d="M4 12h16M14 6l6 6-6 6"/>',
@@ -44,14 +45,6 @@ export const ic = (name: string, size = 20): string =>
   X[name]
     ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${X[name]}</svg>`
     : appIcon(name, size);
-
-export function toast(host: HTMLElement, msg: string, undo?: () => void) {
-  host.querySelector('.mn-toast')?.remove();
-  const t = h(`<div class="mn-toast" role="status"><span>${esc(msg)}</span>${undo ? '<button>元に戻す</button>' : ''}</div>`);
-  if (undo) t.querySelector('button')!.onclick = () => (t.remove(), undo());
-  host.append(t);
-  setTimeout(() => t.remove(), undo ? 6000 : 3200);
-}
 
 /** 下から出る箱。閉じたら onClose */
 export function sheet(host: HTMLElement, title: string, body: string, onClose?: () => void) {

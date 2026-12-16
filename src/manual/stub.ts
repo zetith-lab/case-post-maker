@@ -39,7 +39,7 @@ export function newLayer<K extends LayerKind>(kind: K, over: Partial<ByKind[K]> 
 }
 
 /* ---------- 描画 ---------- */
-export function renderPage(page: Page, ctx: RenderCtx, opt: RenderOptions = {}): HTMLCanvasElement {
+export function renderPage(page: Page, ctx: RenderCtx, opt: RenderOptions & { pages?: Page[] } = {}): HTMLCanvasElement {
   const s = opt.scale ?? 1;
   const cv = document.createElement('canvas');
   cv.width = Math.max(1, Math.round(page.w * s));
@@ -92,7 +92,18 @@ export function renderLayer(c: CanvasRenderingContext2D, l: Layer, page: Page, c
     c.restore();
   } else {
     const img = ctx.logo(l.logoId);
-    if (img) fit(c, img, 0, 0, l.w, l.h, 'contain');
+    const color = (l as LogoLayer & { color?: string }).color;
+    if (img && color && l.logoId !== 'brand') {
+      const t = document.createElement('canvas');
+      t.width = img.naturalWidth;
+      t.height = img.naturalHeight;
+      const g = t.getContext('2d')!;
+      g.drawImage(img, 0, 0);
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = color;
+      g.fillRect(0, 0, t.width, t.height);
+      fit(c, t, 0, 0, l.w, l.h, 'contain');
+    } else if (img) fit(c, img, 0, 0, l.w, l.h, 'contain');
   }
   c.restore();
 }

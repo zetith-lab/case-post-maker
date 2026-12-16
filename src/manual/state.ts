@@ -1,6 +1,6 @@
 /** ③ 画面の状態（作品・選択・取り消し）。作品はイミュータブルなので、丸ごと積むだけで取り消せる */
 import type { Doc, Layer, Page, PhotoLayer, RenderCtx } from '../doc/types';
-import { clamp, docToneUsed, mapLayers, mapPage, partners } from './ops';
+import { clamp, docToneUsed, mapLayers, mapPage } from './ops';
 
 export interface ShotChoice { id: string; label: string; thumb: HTMLCanvasElement }
 /** live = 途中（ドラッグ中など）、commit = 1 手ぶん終わった、sel = 選択が変わった、view = 表示だけ */
@@ -141,39 +141,38 @@ export class Ed {
    * - 明るさ・色味・色合わせ: いつも同じ値
    * - 位置・大きさ・傾き: link のとき、変わった分だけ同じように動かす
    * - ぼかし・背景・枠・ラベルの形: link のとき同じ値（ラベルの文字はそれぞれ）
+   * 相手は別のページにいることもある（1 枚ずつの書き出し）ので、作品全体から探す。
    */
   editPhoto(ids: Iterable<string>, f: (l: PhotoLayer) => PhotoLayer, live = false) {
-    this.edit((p) => {
-      let L = p.layers;
-      for (const id of ids) {
-        const a = L.find((l) => l.id === id);
-        if (!a || a.kind !== 'photo') continue;
-        const b = f(a);
-        const mates = new Set(partners({ ...p, layers: L }, a).map((m) => m.id));
-        L = L.map((l) => {
-          if (l.id === id) return b;
-          if (l.kind !== 'photo' || !mates.has(l.id)) return l;
-          const m: PhotoLayer = { ...l, tone: b.tone, colorMatch: b.colorMatch };
-          if (!this.link) return m;
-          if (a.adjust !== b.adjust) {
-            m.adjust = {
-              zoom: clamp((l.adjust.zoom * b.adjust.zoom) / (a.adjust.zoom || 1), 0.3, 6),
-              dx: l.adjust.dx + b.adjust.dx - a.adjust.dx,
-              dy: l.adjust.dy + b.adjust.dy - a.adjust.dy,
-              rot: l.adjust.rot + b.adjust.rot - a.adjust.rot,
-            };
-          }
-          if (a.blurEyes !== b.blurEyes) m.blurEyes = b.blurEyes;
-          if (a.blackBg !== b.blackBg) m.blackBg = b.blackBg;
-          if (a.part !== b.part) m.part = b.part;
-          if (a.radius !== b.radius) m.radius = b.radius;
-          if (a.border !== b.border) m.border = b.border;
-          if (a.label !== b.label)
-            m.label = b.label ? { ...b.label, text: l.label?.text ?? (l.role === 'before' ? 'BEFORE' : 'AFTER') } : null;
-          return m;
-        });
-      }
-      return { ...p, layers: L };
-    }, live);
+    let pages = this.doc.pages;
+    for (const id of ids) {
+      const a = pages[this.pi].layers.find((l) => l.id === id);
+      if (!a || a.kind !== 'photo') continue;
+      const b = f(a);
+      const one = (l: Layer): Layer => {
+        if (l.id === id) return b;
+        if (l.kind !== 'photo' || !a.pairId || l.pairId !== a.pairId) return l;
+        const m: PhotoLayer = { ...l, tone: b.tone, colorMatch: b.colorMatch };
+        if (!this.link) return m;
+        if (a.adjust !== b.adjust) {
+          m.adjust = {
+            zoom: clamp((l.adjust.zoom * b.adjust.zoom) / (a.adjust.zoom || 1), 0.3, 6),
+            dx: l.adjust.dx + b.adjust.dx - a.adjust.dx,
+            dy: l.adjust.dy + b.adjust.dy - a.adjust.dy,
+            rot: l.adjust.rot + b.adjust.rot - a.adjust.rot,
+          };
+        }
+        if (a.blurEyes !== b.blurEyes) m.blurEyes = b.blurEyes;
+        if (a.blackBg !== b.blackBg) m.blackBg = b.blackBg;
+        if (a.part !== b.part) m.part = b.part;
+        if (a.radius !== b.radius) m.radius = b.radius;
+        if (a.border !== b.border) m.border = b.border;
+        if (a.label !== b.label)
+          m.label = b.label ? { ...b.label, text: l.label?.text ?? (l.role === 'before' ? 'BEFORE' : 'AFTER') } : null;
+        return m;
+      };
+      pages = pages.map((p) => (p.layers.some((l) => l.id === id || (l.kind === 'photo' && a.pairId && l.pairId === a.pairId)) ? { ...p, layers: p.layers.map(one) } : p));
+    }
+    this.setDoc({ ...this.doc, pages }, live);
   }
 }

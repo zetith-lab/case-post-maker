@@ -8,6 +8,11 @@ import { measureText } from './deps';
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const R = Math.PI / 180;
+/** 色が明るいか（上に重ねる色を白か黒で決めるため）。透明は暗いものとして扱う */
+export const isLight = (color: string | null | undefined): boolean => {
+  const n = parseInt((color ?? '#000000').slice(1).replace(/^(.)(.)(.)$/, '$1$1$2$2$3$3'), 16);
+  return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 > 150;
+};
 
 /* ---------- 作品・ページ ---------- */
 export const mapPage = (d: Doc, i: number, f: (p: Page) => Page): Doc => ({ ...d, pages: d.pages.map((p, j) => (j === i ? f(p) : p)) });
@@ -126,9 +131,6 @@ export function fitText(l: TextLayer): TextLayer {
 /* ---------- 写真 ---------- */
 export const toneUsed = (l: Layer) => l.kind === 'photo' && Object.values(l.tone).some((v) => v !== 0);
 export const docToneUsed = (d: Doc) => d.pages.some((p) => p.layers.some(toneUsed));
-/** 前後ペアの相手（ラベルの文字・写真そのもの以外をそろえる対象） */
-export const partners = (p: Page, l: PhotoLayer): PhotoLayer[] =>
-  l.pairId ? (p.layers.filter((x) => x.kind === 'photo' && x.pairId === l.pairId && x.id !== l.id) as PhotoLayer[]) : [];
 
 /** テンプレートにするときに外すもの: 写真・患者のフォルダ・明るさと色味 */
 export function stripDoc(d: Doc): Doc {
@@ -144,14 +146,14 @@ export function stripDoc(d: Doc): Doc {
   };
 }
 /** 今入っている写真を、同じ役目（術前・術後・単体）の順に新しいページへ入れる */
-export function carryShots(from: Page, to: Page): Page {
-  const have = from.layers.filter((l): l is PhotoLayer => l.kind === 'photo' && !!l.shotId);
-  return {
-    ...to,
-    layers: to.layers.map((l) => {
+export function carryShots(from: Page[], to: Page[]): Page[] {
+  const have = from.flatMap((p) => p.layers).filter((l): l is PhotoLayer => l.kind === 'photo' && !!l.shotId);
+  return to.map((p) => ({
+    ...p,
+    layers: p.layers.map((l) => {
       if (l.kind !== 'photo' || l.shotId) return l;
       const i = have.findIndex((h) => h.role === l.role);
       return i < 0 ? l : { ...l, shotId: have.splice(i, 1)[0].shotId };
     }),
-  };
+  }));
 }
