@@ -17,6 +17,7 @@ import * as F from './finish';
 import * as MS from './master';
 import * as RS from './resume';
 import * as PF from './profile';
+import * as AS from './assistant';
 import { feedbackBtn, flushFeedback, openFeedback } from './feedback';
 
 const BASE = import.meta.env.BASE_URL;
@@ -288,7 +289,7 @@ function thumb(shot: Shot, size = 120) {
 
 // ---------- 最近の患者（端末に保存） ----------
 const RKEY = 'aligne-recent-v1';
-type Recent = { p: dbx.Patient; at: string; last?: string };
+type Recent = AS.Recent;
 function loadRecent(): Recent[] {
   try {
     return JSON.parse(localStorage.getItem(RKEY) || '[]');
@@ -296,10 +297,10 @@ function loadRecent(): Recent[] {
     return [];
   }
 }
-function pushRecent(p: dbx.Patient, last?: string) {
+function pushRecent(p: dbx.Patient, last?: string, lastA?: string) {
   const list = loadRecent().filter((r) => r.p.path !== p.path);
   const prev = loadRecent().find((r) => r.p.path === p.path);
-  list.unshift({ p, at: new Date().toISOString(), last: last ?? prev?.last });
+  list.unshift({ p, at: new Date().toISOString(), last: last ?? prev?.last, lastA: lastA ?? prev?.lastA });
   try {
     localStorage.setItem(RKEY, JSON.stringify(list.slice(0, 8)));
   } catch {
@@ -426,178 +427,76 @@ const dateLabel = (iso: string) => {
 // =====================================================================
 // TOP
 // =====================================================================
-let query = '';
-function showTop(error = '') {
-  setScreen('top');
-  const logged = dbx.isLoggedIn();
-  app.replaceChildren(
-    h(
-      topBar(
-        `<span class="brand"><img src="${BASE}icons/icon-192.png" alt="" width="28" height="28">Aligne</span>`,
-        '',
-        `<button class="ib ${logged ? '' : 'hidden'}" id="logout" aria-label="Dropbox からログアウト">${icon('logout')}</button>`,
-      ),
-    ),
-  );
-  if (modelsState === 'loading') app.append(h(`<p class="note busy">顔の解析を準備中…（初回のみ少し時間がかかります）</p>`));
-  if (modelsState === 'error') app.append(h(alertBox('解析の準備に失敗しました。ネットにつないで再読み込みしてください。')));
-  const noRoot = logged && error === dbx.NO_ROOT;
-  if (error && !noRoot) app.append(h(alertBox(error)));
-  const results = h(`<div class="results"></div>`);
-  if (noRoot) {
-    // 症例写真フォルダが見えないアカウント（個人の Dropbox など）で入っている → ログインし直してもらう
-    app.append(
-      h(`<section class="card">${alertBox(error)}<p class="note" id="who"></p>
-        <button class="btn" id="relogin">別のアカウントでログインし直す</button>
-        <p class="note">ボタンを押すと、いまのアカウントからログアウトして Dropbox のログイン画面に移ります。会社のアカウントを選んでください。</p></section>`),
-    );
-    $('#relogin').onclick = async () => {
-      $<HTMLButtonElement>('#relogin').disabled = true;
-      await dbx.logout();
-      dbx.login().catch((e) => showTop(String(e.message ?? e)));
+// 画面は src/assistant/top.ts（3 つの入口・患者の検索・最近の患者）
+const showTop = AS.showTop;
+AS.init({
+  app,
+  base: BASE,
+  setScreen,
+  screen: () => screen,
+  models: () => modelsState,
+  loadPhoto,
+  analyze: analyzeInto,
+  roundLabel,
+  recent: loadRecent,
+  pushRecent: (p, o) => pushRecent(p, o?.last, o?.lastA),
+  dateLabel,
+  moriyaWork(path) {
+    const w = RS.loadWork(path);
+    if (!w) return null;
+    const p = PURPOSES.find((x) => x.id === w.purpose);
+    const open = patient?.path === path && rounds.length > 0;
+    return {
+      at: w.at,
+      text: `${p?.label ?? F.MAKE_LABEL[w.kind]}・${WORK_LABEL[w.screen] ?? ''}まで（${w.sessions.join('・')}）`,
+      art: open && kind === 'pair' ? pairs.slice(0, 6).map((x) => ({ label: ANGLE_LABEL[x.angle].replace(/（.*/, ''), canvas: duo(x), use: x.use })) : [],
     };
-  } else if (logged) {
-    app.append(h(`<p class="note" id="who"></p>`));
-    app.append(
-      h(`<label class="search">${icon('search', 20)}<input id="q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off"
-        value="${esc(query)}" placeholder="カルテ番号 または 名前" aria-label="カルテ番号 または 名前">
-        <button type="button" class="sclear" id="qclear" aria-label="入力を消す" ${query ? '' : 'hidden'}>${icon('close', 16)}</button></label>`),
-      results,
-    );
-  } else {
-    app.append(
-      h(`<section class="card hero"><span class="dbx-ic big">${icon('folder', 34)}</span>
-        <p>Dropbox の症例写真フォルダから患者を探します。最初に一度だけログインが必要です。</p>
-        <button class="btn" id="login">Dropbox にログイン</button>
-        <button class="btn ghost" data-local>${icon('photos', 18)}端末の写真から作る</button></section>`),
-    );
-    $('#login').onclick = () => dbx.login().catch((e) => showTop(String(e.message ?? e)));
+  },
+  stockCount: () => stock.length,
+  release() {
+    patient = null;
+    roundSessions = [];
+    rounds = [];
+    pairs = [];
+    singles = [];
+    sheet = null;
+  },
+  go: {
+    top: () => showTop(),
+    moriya: (p, resume) => void showPatient(p, resume),
+    local: () => showLocal(),
+    profiles: () => showProfiles(),
+    templates: () => showTemplates(),
+    logos: () => showLogos(),
+    master: () => showMaster(),
+    prompt: () => showPrompt(),
+    stock() {
+      makeSel = 'multi';
+      purpose = 'multi';
+      kind = 'multi';
+      const tp = F.defaultTemplate(templates, 'multi');
+      fin = F.cloneFinish(tp.settings);
+      finFrom = tp;
+      applyClinic(fin);
+      startMake('multi');
+    },
+  },
+});
+/** TOP の「途中の症例投稿」に出す小さな絵（前後を並べたもの） */
+function duo(x: PairItem) {
+  const c = document.createElement('canvas');
+  [c.width, c.height] = [240, 160];
+  const g = c.getContext('2d')!;
+  for (const [i, sh] of [x.before.shot, x.after.shot].entries()) {
+    const k = Math.max(120 / sh.photo.width, 160 / sh.photo.height);
+    g.save();
+    g.beginPath();
+    g.rect(i * 120, 0, 120, 160);
+    g.clip();
+    g.drawImage(sh.photo, i * 120 + (120 - sh.photo.width * k) / 2, (160 - sh.photo.height * k) * 0.4, sh.photo.width * k, sh.photo.height * k);
+    g.restore();
   }
-  const home = h(`<div class="tophome"></div>`);
-  app.append(home);
-  const recent = loadRecent();
-  if (recent.length) {
-    home.append(h(`<h2 class="sect">最近の患者</h2>`));
-    const row = h(`<div class="recent"></div>`);
-    for (const r of recent) {
-      const b = h(`<button class="rc"><b>${esc(r.p.kana || '—')}</b><small><span class="mono">${esc(r.p.karte)}</span> · ${esc(
-        dbx.clinicLabel(r.p.clinic) || '—',
-      )}</small><small>${dateLabel(r.at)}${r.last ? ' ' + esc(r.last) : ''}</small>${RS.loadWork(r.p.path) ? '<small class="rcw">続きあり</small>' : ''}</button>`);
-      b.onclick = () => showPatient(r.p);
-      row.append(b);
-    }
-    home.append(row);
-  }
-  home.append(h(`<h2 class="sect">作る</h2>`));
-  const work = h(`<div class="tools">
-    <button class="tool" data-t="local">${icon('photos', 22)}<b>端末の写真から作る</b><small>Dropbox を使わずに</small></button>
-    <button class="tool" data-t="stock" ${stock.length ? '' : 'disabled'}>${icon('grid', 22)}<b>複数症例</b><small>${stock.length ? `ストック ${stock.length}件` : '書き出しで「ストックに入れる」と使えます'}</small></button>
-    <button class="tool" data-t="prompt">${icon('copy', 22)}<b>依頼文</b><small>ChatGPT に貼る文を作る</small></button></div>`);
-  home.append(work);
-  home.append(h(`<h2 class="sect">設定</h2>`));
-  const tools = h(`<div class="tools">
-    <button class="tool" data-t="prof">${icon('logo', 22)}<b>院・医師</b><small>${esc(PF.activeClinic().name)}${PF.activeDoctor() ? '・' + esc(PF.activeDoctor()!.name) : ''}</small></button>
-    <button class="tool" data-t="tpl">${icon('layers', 22)}<b>テンプレート</b><small>書き出しの型</small></button>
-    <button class="tool" data-t="logo">${icon('logo', 22)}<b>ロゴ・素材</b><small>形と色</small></button>
-    <button class="tool" data-t="master">${icon('text', 22)}<b>術式マスタ</b><small>正式名・価格・リスク</small></button></div>`);
-  home.append(tools);
-  $$('[data-local]').forEach((b) => (b.onclick = () => showLocal()));
-  [...$$('.tool', work), ...$$('.tool', tools)].forEach((b) => {
-    b.onclick = () => {
-      const t = b.dataset.t;
-      if (t === 'prompt') showPrompt();
-      if (t === 'tpl') showTemplates();
-      if (t === 'logo') showLogos();
-      if (t === 'local') showLocal();
-      if (t === 'master') showMaster();
-      if (t === 'prof') showProfiles();
-      if (t === 'stock') {
-        makeSel = 'multi';
-        purpose = 'multi';
-        kind = 'multi';
-        const tp = F.defaultTemplate(templates, 'multi');
-        fin = F.cloneFinish(tp.settings);
-        finFrom = tp;
-        applyClinic(fin);
-        startMake('multi');
-      }
-    };
-  });
-  home.append(h(`<p class="note center">${icon('lock', 14)}写真はこの端末の中だけで処理し、外部には送信しません。</p>`));
-
-  $('#logout').onclick = async () => {
-    if (!confirm('Dropbox からログアウトしますか？\n次にログインするときは、Dropbox のログイン画面で入り直します（別のアカウントも選べます）。')) return;
-    $<HTMLButtonElement>('#logout').disabled = true;
-    await dbx.logout();
-    showTop();
-  };
-  if (!logged) return;
-  // どのアカウントで入っているかを出す。症例写真フォルダが見えなければ、ログインし直しを案内する
-  dbx
-    .account()
-    .then((a) => {
-      const who = $('#who');
-      if (!who || screen !== 'top') return;
-      who.innerHTML = `${icon('lock', 14)}ログイン中: <b>${esc(a.name || '—')}</b>${a.email ? `（${esc(a.email)}）` : ''}${a.team ? ` · ${esc(a.team)}` : ''}`;
-    })
-    .catch(() => {});
-  if (noRoot) return;
-  dbx.caseRoot().catch((e) => {
-    if ((e as Error).message === dbx.NO_ROOT && screen === 'top') showTop(dbx.NO_ROOT);
-  });
-  const q = $<HTMLInputElement>('#q');
-  let timer = 0;
-  let seqNo = 0;
-  const run = async () => {
-    const text = query.trim();
-    const isNum = /^[0-9０-９]+$/.test(text);
-    results.replaceChildren();
-    home.hidden = !!text;
-    if (!text || (isNum && text.length < 2)) return;
-    results.append(h(`<p class="note busy">検索中…</p>`));
-    const my = ++seqNo;
-    let hits: dbx.Patient[];
-    try {
-      hits = await dbx.suggestPatients(text);
-    } catch (e) {
-      if (my === seqNo) showTop(String((e as Error).message ?? e));
-      return;
-    }
-    if (my !== seqNo || screen !== 'top') return;
-    results.replaceChildren();
-    if (!hits.length) {
-      const where = await dbx.caseRoot().catch(() => '');
-      return results.append(h(`<p class="note">「${esc(text)}」に当たる症例フォルダは見つかりません。${where ? `（探した場所: ${esc(where)}）` : ''}</p>`));
-    }
-    const dup = new Set(hits.filter((p, i) => hits.findIndex((x) => x.karte === p.karte) !== i).map((p) => p.karte));
-    const list = h(`<div class="list"></div>`);
-    for (const p of hits) {
-      const row = h(`<button class="prow">
-        <span class="av">${esc(p.kana.slice(0, 1) || '?')}</span>
-        <span class="prow-t"><b>${esc(p.kana || '—')}</b>
-          <small><span class="mono">${esc(p.karte)}</span>　${esc(p.doctor || '—')}${p.fullFace ? '・全顔' : ''}</small>
-          <small>${esc(p.procedures || '—')}</small></span>
-        <span class="cl">${esc(dbx.clinicLabel(p.clinic) || '—')}</span>${dup.has(p.karte) ? '<span class="cl w">同じ番号</span>' : ''}</button>`);
-      row.onclick = () => showPatient(p);
-      list.append(row);
-    }
-    results.append(list);
-  };
-  const qclear = $<HTMLButtonElement>('#qclear');
-  q.oninput = () => {
-    query = q.value;
-    qclear.hidden = !query;
-    clearTimeout(timer);
-    timer = window.setTimeout(run, 250);
-  };
-  // 入力欄の右端のバツ：入力をまとめて消して、続けて入力できるようにする
-  qclear.onclick = (e) => {
-    e.preventDefault();
-    q.value = '';
-    q.oninput?.(new Event('input'));
-    q.focus();
-  };
-  run();
+  return c;
 }
 
 // =====================================================================
@@ -610,7 +509,8 @@ const createdDate = (ymd: string) => {
   const [y, m, d] = ymd.split('-').map(Number);
   return `${y === new Date().getFullYear() ? '' : `${y}/`}${m}/${d}`;
 };
-async function showPatient(p: dbx.Patient) {
+/** resume：TOP の「続きから」。前回の撮影回がそろっていれば、そのまま読み込む */
+async function showPatient(p: dbx.Patient, resume = false) {
   setScreen('patient');
   // フォルダの院・医師から、院・医師の設定を選び直す
   PF.pickFor(p.clinic, p.doctor);
@@ -652,6 +552,7 @@ async function showPatient(p: dbx.Patient) {
     app.append(card);
     const rb = $('#resume', card);
     if (rb) rb.onclick = () => loadRounds(p, sel as dbx.Session[], saved);
+    if (rb && resume) void loadRounds(p, sel as dbx.Session[], saved);
     const fb = $('#fresh', card);
     if (fb)
       fb.onclick = () => {
@@ -698,6 +599,7 @@ async function showPatient(p: dbx.Patient) {
 }
 
 async function loadRounds(p: dbx.Patient, sel: dbx.Session[], resume?: RS.Work) {
+  AS.release();
   const all = sel.flatMap((s) => s.files);
   const ov = h(`<div class="overlay"><div class="box has-x"><button class="ib box-x" id="xcancel" aria-label="読み込みを取り消す">${icon('close')}</button><p id="msg">Dropbox から縮小版を取得中… 0 / ${all.length} 枚</p><div class="progress"><div></div></div><p class="note">間違えたときは右上の ✕ で取り消せます</p></div></div>`);
   document.body.append(ov);
@@ -822,7 +724,7 @@ function showLocal() {
   const onChip = $('#progress .chip.on');
   if (onChip) $('#progress').scrollLeft = onChip.offsetLeft - 40;
   const ready = rounds[0].shots.length + rounds[1].shots.length > 0 && !localBusy;
-  app.append(h(`<div class="foot"><button class="btn" id="go" ${ready ? '' : 'disabled'}>目的を選ぶ ${icon('chev', 18)}</button></div>`));
+  app.append(h(`<div class="foot"><button class="btn" id="go" ${ready ? '' : 'disabled'}>${AS.LOCAL_NEXT[AS.mode()]} ${icon('chev', 18)}</button></div>`));
   $('#back').onclick = () => showTop();
   $$<HTMLButtonElement>('[data-pick]').forEach((b) => {
     b.onclick = async () => {
@@ -848,7 +750,7 @@ function showLocal() {
       $$('#progress .chip').forEach((x) => x.classList.toggle('on', x === b));
     };
   });
-  $('#go').onclick = showMake;
+  $('#go').onclick = () => (AS.mode() === 'moriya' ? showMake() : AS.openLocal(rounds, showLocal));
 }
 
 // =====================================================================
@@ -3086,6 +2988,19 @@ if (import.meta.env.DEV) {
       showMake();
     },
     state: () => ({ rounds, pairs, singles, sheet, fin, templates }),
+    /** ② を、描いた顔（faces）か渡した写真で開く */
+    async assistant(list?: { name: string; files: File[] }[]) {
+      const { fakeRound } = await import('./assistant/sample-face');
+      patient = null;
+      roundSessions = [];
+      const src: { name: string; files?: File[] }[] = list ?? [{ name: 'Before' }, { name: '1M' }];
+      rounds = src.map((r) => ({ name: r.name, label: roundLabel(r.name, /^before$/i.test(r.name)), isBefore: /^before$/i.test(r.name), shots: [] }));
+      for (const [i, r] of src.entries())
+        if (r.files) await analyzeInto(rounds[i], r.files, [], () => {});
+        else rounds[i].shots.push(...fakeRound(`dev-${i}`, i ? { skin: [222, 178, 154], nose: 0, seed: 29 } : { skin: [178, 134, 112], nose: 0.2, seed: 11 }));
+      AS.openLocal(rounds, showLocal);
+    },
+    as: () => AS.state,
   };
 }
 

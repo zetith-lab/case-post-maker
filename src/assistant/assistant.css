@@ -68,8 +68,6 @@
 .as .made .ims { display: flex; gap: 4px; height: 72px; }
 .as .made canvas { height: 100%; width: auto; }
 
-/* 型を選ぶ */
-
 /* 写真 */
 .as .units { display: grid; gap: 24px; align-content: start; }
 .as .units.n1 { grid-template-columns: 1fr; flex: 1; align-content: stretch; }
@@ -134,12 +132,12 @@
 }
 /* iPad 縦・狭い幅：右の欄は下へ（実装ではボトムシート） */
 @media (max-width: 800px) {
+  .as .top2, .as .two { grid-template-columns: minmax(0, 1fr); }
   .as .ents, .as .side { border: 0; }
   .as .side { position: static; height: auto; }
   .as .side { border-top: 1px solid var(--sf2); }
   .as .bar .steps > :not(.now) { display: none; }
 }
-
 
 .as small { text-wrap: pretty; }
 .as .prv { margin-top: auto; }
@@ -247,3 +245,13 @@
   .as .as-foot .go { flex: 1; }
   .as .pull.open > .as-foot { display: none; }
 }
+
+/* TOP の検索：打っている間は、結果だけを出す */
+.as .desk.searching > :not(.srch):not(.results) { display: none; }
+.as .desk > .results:empty { display: none; }
+.as .row-b { min-height: 44px; padding: 0 0 0 16px; text-align: right; }
+.as .alert { margin: 0; }
+.as .units.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; }
+.as .shots .hit { bottom: auto; }
+.as .cnd button, .as .cnd canvas { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+@media (max-width: 800px) { .as .units.n2 { grid-template-columns: minmax(0, 1fr); } }

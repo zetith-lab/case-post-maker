@@ -1,0 +1,213 @@
+/** TOP：3 つの入口（症例投稿・アシスタント・手動）と、患者を探す */
+import { builtinType } from '../doc/catalog';
+import { addLayers, newLayer, updatePage } from '../doc/model';
+import type { Doc } from '../doc/types';
+import * as dbx from '../dropbox';
+import { feedbackBtn } from '../feedback';
+import { icon } from '../icons';
+import * as PF from '../profile';
+import { startManual } from './manual-bridge';
+import { esc, num, on, pic, put, view } from './parts';
+import { openManage } from './manage';
+import { openPatient } from './patient';
+import { entry, host, loadWork, reset, S, sampleDoc, setEntry, useRoot, type Mode, type Recent } from './state';
+
+const ENT: Record<Mode, [title: string, sub: string, flow: string[]]> = {
+  moriya: ['症例投稿', '守屋先生の投稿用。比較ペアや表紙と、投稿の依頼文を作る', ['撮影回', '目的', '写真', '仕上げ', '書き出し・依頼文']],
+  assistant: ['アシスタント', '院の Canva の写真欄に合う大きさで、写真だけ出す', ['撮影回', '型', '写真', '書き出し・術式名のコピー']],
+  manual: ['手動', '文字・図形・ロゴ・ページまで、自分で組む', ['撮影回', '文字や図形を置く', '書き出し']],
+};
+let query = '';
+let who = '';
+/** 入口の絵は毎回同じなので、1 度だけ作る */
+const arts = new Map<Mode, { doc: Doc; pages: number }>();
+function art(m: Mode): string {
+  let a = arts.get(m);
+  if (!a) {
+    let doc = sampleDoc(builtinType(m === 'assistant' ? 'campaign' : 'face-pair')!);
+    if (m === 'manual') {
+      const p = { ...doc.pages[0], h: 1350 };
+      doc = updatePage(doc, p.id, { h: p.h, bg: '#f3eee6' });
+      const base = { color: '#4a3f35', align: 'center' as const, x: 60, w: 960 };
+      doc = addLayers(doc, p.id, [
+        newLayer('text', p, { ...base, text: '鼻尖形成と小鼻縮小', size: 84, weight: 700, y: 1060, h: 110 }),
+        newLayer('text', p, { ...base, text: '術後 1 か月の経過', size: 48, weight: 400, y: 1195, h: 70 }),
+      ]);
+    }
+    arts.set(m, (a = { doc, pages: m === 'manual' ? 1 : 2 }));
+  }
+  return a.doc.pages.slice(0, a.pages).map((p) => pic(a.doc, p, 168)).join('');
+}
+
+const time = (iso: string) => `${host.dateLabel(iso)} ${new Date(iso).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}`;
+/** その患者の途中の作業（① と ② のうち、新しいほう） */
+function workOf(p: dbx.Patient): { mode: 'moriya' | 'assistant'; at: string; text: string } | null {
+  const m = host.moriyaWork(p.path), a = loadWork(p.path);
+  if (a && (!m || a.at > m.at)) return { mode: 'assistant', at: a.at, text: `アシスタント・${a.type.name}` };
+  return m && { mode: 'moriya', at: m.at, text: `症例投稿・${m.text}` };
+}
+const resume = (p: dbx.Patient, mode: 'moriya' | 'assistant') => (mode === 'moriya' ? host.go.moriya(p, true) : openPatient(p, 'types', true));
+const open = (p: dbx.Patient) => (entry.mode === 'moriya' ? host.go.moriya(p) : openPatient(p, entry.mode === 'manual' ? 'manual' : 'types'));
+
+export function showTop(error = '') {
+  // 読み込みの途中で TOP に戻ったら、そこでやめる
+  if (S.load) reset(null, []);
+  useRoot();
+  const logged = dbx.isLoggedIn();
+  const noRoot = logged && error === dbx.NO_ROOT;
+  const m = entry.mode;
+  const first = m === 'assistant' && !entry.clinicId;
+  const recent = host.recent();
+  const ent = (k: Mode) =>
+    `<button class="ent ${k === m ? 'on' : ''}" data-mode="${k}" aria-pressed="${k === m}"><h2>${ENT[k][0]}</h2><small>${ENT[k][1]}</small>${k === m ? `<span class="ent-art">${art(k)}</span>` : ''}</button>`;
+  const warn = (t: string) => `<p class="alert">${icon('warn', 18)}<span>${esc(t)}</span></p>`;
+
+  // 検索の上の 1 段だけが、入口ごとに違う
+  const head = () => {
+    if (m === 'assistant')
+      return `<div class="hd"><h3>${first ? '院を選ぶ' : '院'}</h3><small>${first ? '最初に 1 回だけ選びます。次からはこの院で開きます' : 'この端末で覚えています'}</small></div>
+        <div class="segs">${PF.clinics.map((c) => `<button data-clinic="${esc(c.id)}" aria-pressed="${c.id === entry.clinicId}" class="${c.id === entry.clinicId ? 'on' : ''}">${esc(c.name)}</button>`).join('')}</div>`;
+    if (m === 'moriya') {
+      const r = recent.find((x) => host.moriyaWork(x.p.path));
+      const w = r && host.moriyaWork(r.p.path);
+      if (!r || !w || !logged) return '';
+      return `<div class="hd"><h3>途中の症例投稿</h3><small>${time(w.at)} まで</small></div>
+        <div class="cont">${w.art.length ? `<div class="six">${w.art.map((x) => `<span class="${x.use ? '' : 'yet'}">${put(x.canvas)}<small>${esc(x.label)}</small></span>`).join('')}</div>` : ''}
+        <div class="hd" style="align-items:center"><span><b>${esc(r.p.kana || '—')}</b>　<small class="num">${esc(r.p.karte)}</small><small style="display:block">${esc(w.text)}</small></span><button class="go" data-cont>続きから</button></div></div>`;
+    }
+    return `<div class="hd"><h3>写真なしで始める</h3></div>
+      <div class="ch"><button data-man="blank">${icon('plus', 18)}白紙のページ</button><button data-man="template">${icon('layers', 18)}テンプレートから</button><button data-man="cases">${icon('grid', 18)}複数症例を並べる</button></div>`;
+  };
+  const last = (r: Recent) => (m === 'assistant' ? r.lastA : m === 'moriya' ? r.last : '') ?? '';
+  const row = (r: Recent, i: number) => {
+    const w = m === 'manual' ? null : workOf(r.p);
+    return `<div class="row"><button data-recent="${i}"><b>${esc(r.p.kana || '—')}</b>　<small class="num" style="display:inline">${esc(r.p.karte)}</small>
+        <small>${esc([dbx.clinicLabel(r.p.clinic), r.p.doctor, r.p.procedures.replace(/_/g, '・')].filter(Boolean).join('・'))}</small></button>
+      ${w ? `<button class="row-b" data-resume="${i}"><b>続きから</b><small>${host.dateLabel(w.at)}・${esc(w.text)}</small></button>` : `<span>${host.dateLabel(r.at)}<small>${esc(last(r))}</small></span>`}</div>`;
+  };
+  const local = `<button class="ln s" data-local>${icon('photos', 18)}端末の写真から作る</button>`;
+  const stock = host.stockCount();
+  const find = !logged
+    ? `<div class="srch" style="display:grid;gap:12px;justify-items:start"><h3>患者を探す</h3><span>Dropbox の症例写真フォルダから探します。最初に一度だけログインが必要です</span>
+        <button class="${first ? 'sub' : 'go'}" data-login>Dropbox にログイン</button>${local}</div>`
+    : noRoot
+      ? `<div class="srch" style="display:grid;gap:12px;justify-items:start">${warn(error)}<button class="go" data-relogin>別のアカウントでログインし直す</button>
+        <small>いまのアカウントからログアウトして、Dropbox のログイン画面に移ります。会社のアカウントを選んでください</small>${local}</div>`
+      : `<div class="srch" style="display:grid;gap:8px"><label class="find">${icon('search', 20)}<input id="q" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" value="${esc(query)}" placeholder="カルテ番号 または 名前" aria-label="カルテ番号 または 名前">
+        <button class="ic" data-clear aria-label="入力を消す" style="margin-right:-12px" ${query ? '' : 'hidden'}>${icon('close', 16)}</button></label>
+        <small class="flow">患者を選ぶと　${ENT[m][2].join(icon('chev', 12))}</small></div><div class="results"></div>
+        <div class="hd"><h3>最近の患者</h3><span style="display:flex;gap:24px;flex-wrap:wrap;justify-content:flex-end">${m === 'moriya' && stock ? `<button class="ln s" data-stock>${icon('grid', 18)}複数症例（${stock} 件）</button>` : ''}${m === 'moriya' ? `<button class="ln s" data-prompt>${icon('text', 18)}依頼文だけ作る</button>` : ''}${local}</span></div>
+        <div class="rows" style="margin-top:-8px">${recent.length ? recent.map(row).join('') : '<small>まだありません。開いた患者が、ここに並びます</small>'}</div>`;
+  const offPrompt = !logged && m === 'moriya' ? `<button class="ln s" data-prompt>${icon('text', 18)}依頼文だけ作る</button>` : '';
+
+  const root = view('top', () => `<header class="bar"><div class="bar-l"><img src="${host.base}icons/icon-192.png" alt="" width="28" height="28" style="margin-left:8px;border-radius:6px"><b style="font-size:16px">Aligne</b></div><span></span>
+      <div class="bar-r"><small id="who" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${logged ? who : ''}</small>${logged ? `<button class="ic" data-logout aria-label="Dropbox からログアウト">${icon('logout')}</button>` : ''}${feedbackBtn().replace('class="ib"', 'class="ic"')}</div></header>
+    <div class="top2"><nav class="ents" aria-label="作り方">${ent('moriya')}${ent('assistant')}${ent('manual')}
+      <div class="sets"><button data-set="profiles">院・医師</button><button data-set="types">型</button><button data-set="master">術式マスタ</button><button data-set="templates">テンプレート</button><button data-set="logos">ロゴ・素材</button></div></nav>
+    <main class="desk ${first ? 'wait' : ''}">${head()}${host.models() === 'loading' ? '<small>顔の解析を準備中です（初回だけ少し時間がかかります）</small>' : ''}${host.models() === 'error' ? warn('解析の準備に失敗しました。ネットにつないで再読み込みしてください。') : ''}${error && !noRoot ? warn(error) : ''}
+      ${find}${offPrompt}
+      <small class="prv">${icon('lock', 14).replace('<svg', '<svg style="vertical-align:-2px;margin-right:4px"')}写真はこの端末の中だけで処理します。作成済みの保存先は院の Dropbox だけです</small></main></div>`);
+
+  // 院を選ぶまでは、下はキーボードでも触れないようにする
+  if (first) root.querySelectorAll<HTMLElement>('.desk > :nth-child(n + 3):not(.prv)').forEach((e) => (e.inert = true));
+  on(root, '[data-mode]', (b) => {
+    if (b.dataset.mode === entry.mode) return;
+    setEntry({ mode: b.dataset.mode as Mode });
+    showTop();
+    host.app.querySelector<HTMLElement>('.ent.on')?.focus();
+  });
+  on(root, '[data-clinic]', (b) => (setEntry({ clinicId: b.dataset.clinic! }), showTop()));
+  on(root, '[data-cont]', () => host.go.moriya(recent.find((x) => host.moriyaWork(x.p.path))!.p, true));
+  on(root, '[data-man]', (b) => {
+    const k = b.dataset.man;
+    void startManual(k === 'template' ? { from: 'template' } : k === 'cases' ? { from: 'cases', cases: [{}, {}] } : { from: 'blank' }, showTop);
+  });
+  on(root, '[data-recent]', (b) => open(recent[Number(b.dataset.recent)].p));
+  on(root, '[data-resume]', (b) => {
+    const p = recent[Number(b.dataset.resume)].p;
+    resume(p, workOf(p)!.mode);
+  });
+  on(root, '[data-local]', () => host.go.local());
+  on(root, '[data-prompt]', () => host.go.prompt());
+  on(root, '[data-stock]', () => host.go.stock());
+  on(root, '[data-set]', (b) => (b.dataset.set === 'types' ? openManage('top') : host.go[b.dataset.set as 'profiles' | 'master' | 'templates' | 'logos']()));
+  const login = () => dbx.login().catch((e) => showTop(String(e.message ?? e)));
+  on(root, '[data-login]', () => void login());
+  on(root, '[data-relogin]', async (b) => {
+    b.disabled = true;
+    await dbx.logout();
+    void login();
+  });
+  on(root, '[data-logout]', async (b) => {
+    if (!confirm('Dropbox からログアウトしますか？\n次にログインするときは、Dropbox のログイン画面で入り直します（別のアカウントも選べます）。')) return;
+    b.disabled = true;
+    await dbx.logout();
+    who = '';
+    showTop();
+  });
+  if (!logged) return;
+  dbx
+    .account()
+    .then((a) => {
+      who = `ログイン中：${esc(a.name || a.email || '—')}`;
+      const el = root.querySelector('#who');
+      if (el) (el.innerHTML = who), el.setAttribute('title', [a.email, a.team].filter(Boolean).join(' · '));
+    })
+    .catch(() => {});
+  if (noRoot) return;
+  // 症例写真フォルダが見えないアカウント（個人の Dropbox など）なら、ログインし直しを案内する
+  dbx.caseRoot().catch((e) => {
+    if ((e as Error).message === dbx.NO_ROOT && root.isConnected) showTop(dbx.NO_ROOT);
+  });
+  if (!first) bindSearch(root);
+}
+
+function bindSearch(root: HTMLElement) {
+  const q = root.querySelector<HTMLInputElement>('#q')!;
+  const results = root.querySelector<HTMLElement>('.results')!;
+  const clear = root.querySelector<HTMLButtonElement>('[data-clear]')!;
+  let timer = 0, seq = 0;
+  const run = async () => {
+    const my = ++seq;
+    const text = query.trim();
+    results.replaceChildren();
+    root.querySelector('.desk')!.classList.toggle('searching', !!text);
+    if (!text) return;
+    if (/^[0-9０-９]$/.test(text)) return void (results.innerHTML = '<small>カルテ番号は 2 けたから探します</small>');
+    results.innerHTML = '<small>検索中です</small>';
+    let hits: dbx.Patient[];
+    try {
+      hits = await dbx.suggestPatients(text);
+    } catch (e) {
+      if (my === seq && root.isConnected) showTop(String((e as Error).message ?? e));
+      return;
+    }
+    if (my !== seq || !root.isConnected) return;
+    if (!hits.length) {
+      const where = await dbx.caseRoot().catch(() => '');
+      if (my === seq) results.innerHTML = `<span>「${esc(text)}」に当たる症例フォルダは見つかりません</span>${where ? `<small style="display:block">探した場所：${esc(where)}</small>` : ''}`;
+      return;
+    }
+    const dup = new Set(hits.filter((p, i) => hits.findIndex((x) => x.karte === p.karte) !== i).map((p) => p.karte));
+    results.innerHTML = `<div class="rows">${hits
+      .map((p, i) => `<button class="row" data-hit="${i}"><span><b>${esc(p.kana || '—')}</b>　${num(esc(p.karte))}<small>${esc([p.doctor, p.procedures.replace(/_/g, '・')].filter(Boolean).join('・') || '—')}</small></span>
+        <span>${esc(dbx.clinicLabel(p.clinic) || '—')}<small class="${dup.has(p.karte) ? 'warn' : ''}">${dup.has(p.karte) ? '同じ番号があります' : p.fullFace ? '全顔' : '部分'}</small></span></button>`)
+      .join('')}</div>`;
+    on(results, '[data-hit]', (b) => open(hits[Number(b.dataset.hit)]));
+  };
+  q.oninput = () => {
+    query = q.value;
+    clear.hidden = !query;
+    clearTimeout(timer);
+    timer = window.setTimeout(run, 250);
+  };
+  clear.onclick = (e) => {
+    e.preventDefault();
+    query = q.value = '';
+    clear.hidden = true;
+    clearTimeout(timer);
+    void run();
+    q.focus();
+  };
+  void run();
+}

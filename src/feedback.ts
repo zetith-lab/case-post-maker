@@ -33,6 +33,14 @@ const SCREEN_LABEL: Record<string, string> = {
   logos: 'ロゴ・素材',
   master: '術式マスタ',
   prompt: '依頼文',
+  'as-patient': 'アシスタント：撮影回を選ぶ',
+  'as-types': 'アシスタント：型を選ぶ',
+  'as-photos': 'アシスタント：写真',
+  'as-edit': 'アシスタント：位置・ぼかしの調整',
+  'as-export': 'アシスタント：書き出し',
+  'as-edittype': 'アシスタント：型を作る・直す',
+  'as-manage': 'アシスタント：型の並べ替え・隠す',
+  manual: '手動',
 };
 const NAME_KEY = 'aligne-feedback-name-v1';
 const QUEUE_KEY = 'aligne-feedback-queue-v1';
