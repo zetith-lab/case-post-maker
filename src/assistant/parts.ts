@@ -194,4 +194,3 @@ export const lackText = (d: Doc) =>
     .flatMap((u) => u.flatMap(photosOf))
     .filter((l) => !l.shotId)
     .map((l) => `${ANGLE_LABEL[l.angleHint ?? 'front']}の${l.role === 'before' ? '術前' : '術後'}がありません`);
-export const roundWord = (label: string) => (label === 'BEFORE' ? '術前' : label === 'JUST AFTER' ? '術直後' : `術後 ${label.replace(/^AFTER\s*/, '')}`.trim());

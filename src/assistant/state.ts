@@ -48,6 +48,8 @@ export interface Host {
   /** ① の途中の作業（なければ null）。絵は、写真がまだメモリにあるときだけ */
   moriyaWork(path: string): { at: string; text: string; art: { label: string; canvas: HTMLCanvasElement; use: boolean }[] } | null;
   stockCount(): number;
+  /** ① で開いている写真を手放す（② で患者を読み込む前。続きの記録は残る） */
+  release(): void;
   go: {
     top(): void;
     moriya(p: dbx.Patient, resume?: boolean): void;
@@ -83,6 +85,12 @@ export function setEntry(p: Partial<typeof entry>) {
   }
 }
 export const clinicName = (id = entry.clinicId) => PF.clinics.find((c) => c.id === id)?.name ?? '';
+
+/** ② は選んでいる院、①・③ は「院・医師」で選んでいる院の Dropbox の場所を使う */
+export function useRoot() {
+  const c = entry.mode === 'assistant' ? PF.clinics.find((x) => x.id === entry.clinicId) : undefined;
+  dbx.setRootOverride((c ?? PF.activeClinic()).root);
+}
 
 /* ---------- いまの作業 ---------- */
 export interface Load {
@@ -121,6 +129,10 @@ export const S = {
   load: null as Load | null,
 };
 
+/** 撮影回の短い名前（術前・術直後・術後 1M） */
+export const roundWord = (label: string) => (label === 'BEFORE' ? '術前' : label === 'JUST AFTER' ? '術直後' : `術後 ${label.replace(/^AFTER\s*/, '')}`.trim());
+export const roundShort = (r: Round) => roundWord(r.label);
+
 /* ---------- 写真 ---------- */
 let sample: { before: Shot[]; after: Shot[] } | null = null;
 /** 患者を選んでいないときの仮の顔 */
@@ -158,6 +170,8 @@ const fill = (o: Opts): FillOptions => ({
 });
 /** 型の絵・作品を作る。写真がないときは仮の顔 */
 export const make = (t: CaseType, o: Opts = { after: S.o.after, afterLabel: S.o.afterLabel }): Doc => docFromType(t, shotsNow(o.after), fill(o));
+/** いつも仮の顔で作る（TOP の絵） */
+export const sampleDoc = (t: CaseType): Doc => docFromType(t, samples(), { clinicId: entry.clinicId || undefined, afterLabel: 'AFTER 1M' });
 /** この型・この院のラベル（型がラベルなしなら、左下の文字だけ） */
 export function labelFor(role: PhotoLayer['role']): PhotoLabel | null {
   const t = S.type!;
@@ -264,6 +278,7 @@ function pickAfter() {
 
 /** 選んだ撮影回を Dropbox から読む。写真が入るたびに onStep、終わったら true（取り消したら false） */
 export async function loadSessions(p: dbx.Patient, sel: dbx.Session[], onStep: () => void): Promise<boolean> {
+  host.release();
   reset(
     p,
     sel.map((s) => {
