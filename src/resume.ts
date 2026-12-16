@@ -1,6 +1,7 @@
 // 作業の続き（最近の患者の分だけ、この端末に保存する）
 // 写真そのものは保存しない。どの撮影回のどの写真を選び、どう調整し、どう仕上げたかだけを残し、
-// 再開するときは Dropbox から写真を読み直して当てはめる。Dropbox には何も書き込まない。
+// 再開するときは Dropbox から写真を読み直して当てはめる。
+// この記録は Dropbox には送らない（Dropbox に書き込むのは、作成済みの画像と _Aligne の設定ファイルだけ。dropbox.ts）。
 import type { Adjust, Layout, Part } from './render';
 import type { Ellipse } from './detect';
 import type { Angle } from './classify';
