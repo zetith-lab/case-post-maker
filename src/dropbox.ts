@@ -2,14 +2,22 @@
 // 症例写真: /症例写真/<医師>/[【全顔】]院_<カルテ番号>_<カナ>_<術式>/{Before,2w,1M,…}/*.JPG
 import { DROPBOX_APP_KEY } from './dropbox-key';
 
-// v2: ログイン時に読み取り権限だけを求めるようにした（v1 のログインは無効にして、ログインし直してもらう）
+// v2: ログイン時に求める権限をしぼった（v1 のログインは無効にして、ログインし直してもらう）
+// 書き込み権限を足したときは上げていない（前からのログインは、読むだけならそのまま使える）
 const KEY = 'case-post-maker-dropbox-v2';
-/** このアプリが求める権限（読み取りのみ。Dropbox 上の写真を変更・削除できない） */
-const SCOPES = 'account_info.read files.metadata.read files.content.read';
+/**
+ * このアプリが求める権限。書き込み（files.content.write）は、作成済みの画像を書き足す（uploadCreated）のと、
+ * _Aligne の設定ファイル（writeAligneJson）にだけ使う。元の症例写真は変更・削除しない。
+ */
+const SCOPES = 'account_info.read files.metadata.read files.content.read files.content.write';
 const VERIFIER = 'case-post-maker-dropbox-verifier';
 /** 症例写真の置き場所。この下の全医師のフォルダ（入れ子になっていても）をカルテ番号で検索する */
 export const ROOT_NAME = '症例写真';
 const ROOT_KEY = 'case-post-maker-dropbox-root';
+/** 作成済みの画像を入れるフォルダ（症例写真の下）。患者フォルダと同じ名前が並ぶので、患者の検索からは除く */
+export const CREATED_DIR = '作成済症例画像';
+/** 設定ファイルのフォルダ（master.ts の MASTER_DIR と同じ場所） */
+const ALIGNE_DIR = '_Aligne';
 
 /**
  * 症例写真フォルダの場所。アカウントによって見える場所が違う（例: /症例写真、/チーム名/症例写真）ので、
@@ -133,6 +141,15 @@ export async function logout() {
 const b64url = (buf: ArrayBuffer) =>
   btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
+/**
+ * 書き込み権限を足すためのログインし直し。どのアカウントで入るかを選び直せるように、Dropbox のログイン画面から始める。
+ * いまのログインは新しいログインが済むまで消さない（途中でやめても、読むだけの機能は今までどおり使える）。
+ */
+export async function loginAgain() {
+  localStorage.setItem(RELOGIN, '1');
+  await login();
+}
+
 /** Dropbox のログイン画面へ移動する（戻ってきたら handleRedirect が続きを行う） */
 export async function login() {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)).buffer);
@@ -249,8 +266,8 @@ async function rpc(endpoint: string, body: unknown) {
   return r.json();
 }
 
-export async function listFolder(path: string): Promise<Entry[]> {
-  let res = await rpc('files/list_folder', { path, limit: 2000 });
+export async function listFolder(path: string, recursive = false): Promise<Entry[]> {
+  let res = await rpc('files/list_folder', { path, limit: 2000, ...(recursive ? { recursive } : {}) });
   const out = [...res.entries];
   while (res.has_more) {
     res = await rpc('files/list_folder/continue', { cursor: res.cursor });
@@ -350,6 +367,9 @@ export function parsePatient(e: Entry, karte?: string): Patient | null {
   };
 }
 
+/** 作成済みの画像のフォルダの中か（同じ患者が二重に出ないように、患者の検索から除く） */
+const inCreated = (path: string) => path.normalize('NFC').split('/').includes(CREATED_DIR);
+
 /** 入力が候補に当たるか、どのくらい近いか（小さいほど上に出す。当たらなければ null） */
 function rank(p: Patient, q: string): number | null {
   const n = norm(q);
@@ -376,7 +396,7 @@ export async function suggestPatients(q: string): Promise<Patient[]> {
   const take = (r: { matches: { metadata: { metadata: { '.tag': string; name: string; path_display: string } } }[] }) => {
     for (const mt of r.matches) {
       const md = mt.metadata.metadata;
-      if (md['.tag'] === 'folder') found.push({ tag: 'folder', name: md.name, path: md.path_display });
+      if (md['.tag'] === 'folder' && !inCreated(md.path_display)) found.push({ tag: 'folder', name: md.name, path: md.path_display });
     }
   };
   let res = await rpc('files/search_v2', {
@@ -414,7 +434,7 @@ function collect(entries: Entry[], q: string): Patient[] {
 let folderCache: Entry[] | null = null;
 async function allFolders(): Promise<Entry[]> {
   if (!folderCache) {
-    const doctors = (await listFolder(await caseRoot())).filter((e) => e.tag === 'folder');
+    const doctors = (await listFolder(await caseRoot())).filter((e) => e.tag === 'folder' && !inCreated(e.path));
     const lists = await Promise.all(doctors.map((d) => listFolder(d.path).catch(() => [] as Entry[])));
     folderCache = lists.flat().filter((e) => e.tag === 'folder');
   }
@@ -424,7 +444,7 @@ async function allFolders(): Promise<Entry[]> {
 /**
  * 症例写真フォルダの下の患者フォルダを全部集める（術式マスタの抜け確認用）。
  * 患者フォルダに見えないフォルダ（医師・年など）だけ下へたどり、患者フォルダの中（撮影回）には入らない。
- * 「_」で始まるフォルダ（_Aligne など）は見ない。読むのはフォルダ名だけで、写真はダウンロードしない。
+ * 「_」で始まるフォルダ（_Aligne など）と作成済みのフォルダは見ない。読むのはフォルダ名だけで、写真はダウンロードしない。
  */
 export async function scanPatients(onProgress?: (folders: number, patients: number) => void): Promise<Patient[]> {
   const out: Patient[] = [];
@@ -435,7 +455,7 @@ export async function scanPatients(onProgress?: (folders: number, patients: numb
     for (let i = 0; i < level.length; i += 6) {
       const lists = await Promise.all(level.slice(i, i + 6).map((p) => listFolder(p).catch(() => [] as Entry[])));
       for (const e of lists.flat()) {
-        if (e.tag !== 'folder' || e.name.startsWith('_')) continue;
+        if (e.tag !== 'folder' || e.name.startsWith('_') || inCreated(e.path)) continue;
         folders++;
         const p = depth > 0 ? parsePatient(e) : null; // 1階層目は医師のフォルダ
         if (p) out.push(p);
@@ -474,3 +494,166 @@ function order(name: string) {
   return i < 0 ? 50 : i;
 }
 export const isBefore = (s: Session) => /^before$|術前/i.test(s.name);
+
+// ---------- 書き込み（作成済みの画像・設定ファイルだけ） ----------
+/** 書き込みの権限がない（ログインし直すと直る） */
+export class NeedRelogin extends Error {
+  constructor() {
+    super('保存するには一度ログインし直してください。');
+  }
+}
+/** 単純なアップロードで送れる大きさの上限 */
+const MAX_UPLOAD = 150 * 1000 * 1000;
+
+/** 書き込みの失敗を、使う人に分かる言葉にする */
+function writeError(status: number, body: string): Error {
+  if (/missing_scope|required scope/i.test(body)) return new NeedRelogin();
+  if (/insufficient_space|over_quota/.test(body)) return new Error('Dropbox の空き容量が足りません。');
+  if (/no_write_permission|access_denied|no_permission/.test(body))
+    return new Error('このアカウントでは「症例写真」フォルダに書き込めません（閲覧のみ）。フォルダの持ち主に編集できるようにしてもらってください。');
+  if (status === 429 || status >= 500) return new Error('Dropbox が混み合っています。少し待ってからもう一度お試しください。');
+  return new Error(`Dropbox に保存できませんでした（${status}）: ${body.slice(0, 120)}`);
+}
+
+/** 通信そのものの失敗（圏外など）を分かる言葉にする */
+async function online<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof TypeError) throw new Error('Dropbox につながりません。ネットの接続を確かめてください。');
+    throw e;
+  }
+}
+
+async function upload(path: string, data: Blob, how: { mode: 'add' | 'overwrite'; autorename: boolean }): Promise<string> {
+  if (data.size >= MAX_UPLOAD) throw new Error('ファイルが大きすぎて保存できません（150MB まで）。');
+  for (let tries = 0; ; tries++) {
+    const r = await fetch('https://content.dropboxapi.com/2/files/upload', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${await token()}`,
+        'Content-Type': 'application/octet-stream',
+        'Dropbox-API-Arg': headerJson({ path, ...how }),
+        ...(await pathRoot()),
+      },
+      body: data,
+    });
+    if (r.ok) return (await r.json()).path_display ?? path;
+    // 混み合っているときは、言われた秒数だけ待って送り直す（2回まで）
+    if (r.status === 429 && tries < 2) {
+      const sec = Number(r.headers.get('Retry-After')) || 2;
+      await new Promise((res) => setTimeout(res, Math.min(sec, 15) * 1000));
+      continue;
+    }
+    throw writeError(r.status, await r.text());
+  }
+}
+
+/** フォルダ名の一部に使えない文字を置き換える（_ は日付・撮影回・作ったものの区切りに使う） */
+const part = (x: string) => x.normalize('NFC').replace(/[\\/:*?"<>|_\s\u0000-\u001f]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || '-';
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** 患者の作成済みフォルダ: 症例写真/作成済症例画像/<医師フォルダ名>/<患者フォルダ名> */
+async function createdRoot(p: Patient): Promise<string> {
+  const base = await caseRoot();
+  const seg = p.path.split('/').filter(Boolean);
+  const under = p.path.toLowerCase().startsWith(base.toLowerCase() + '/');
+  const rel = under ? seg.slice(base.split('/').filter(Boolean).length) : [];
+  const doctor = (rel.length > 1 ? rel[0] : p.doctor) || '医師不明';
+  return `${base}/${CREATED_DIR}/${doctor}/${seg[seg.length - 1]}`;
+}
+
+/**
+ * 作った画像を作成済みのフォルダに書き足す。
+ * 置き場所: 症例写真/作成済症例画像/<医師>/<患者>/<YYYY-MM-DD>_<撮影回>_<作ったもの>/
+ * 上書き・削除はしない（同じ名前があれば Dropbox が「(1)」を付けて別に保存する）。
+ * rounds は撮影回のフォルダ名（経過シートのように複数あれば「・」でつなぐ）。onSaved は1枚保存できるたびに呼ぶ。
+ */
+export async function uploadCreated(
+  p: Patient,
+  o: { rounds: string[]; what: string; date?: Date },
+  files: File[],
+  onSaved?: (done: number, path: string) => void,
+): Promise<{ folder: string; paths: string[] }> {
+  return online(async () => {
+    const folder = `${await createdRoot(p)}/${ymd(o.date ?? new Date())}_${o.rounds.map(part).join('・') || '-'}_${part(o.what)}`;
+    const paths: string[] = [];
+    // 同じフォルダへ同時に書くと Dropbox に断られることがあるので、1枚ずつ送る
+    for (const f of files) {
+      paths.push(await upload(`${folder}/${f.name}`, f, { mode: 'add', autorename: true }));
+      onSaved?.(paths.length, paths[paths.length - 1]);
+    }
+    return { folder, paths };
+  });
+}
+
+export interface Created {
+  /** YYYY-MM-DD */
+  date: string;
+  /** 撮影回（フォルダ名に書かれたもの。複数なら「・」でつないだもの） */
+  round: string;
+  what: string;
+  /** 画像の枚数 */
+  count: number;
+  path: string;
+}
+/** 患者の作成済みの一覧（新しい順）。まだないとき・読めないときは空 */
+export async function listCreated(p: Patient): Promise<Created[]> {
+  try {
+    const root = await createdRoot(p);
+    const depth = root.split('/').length;
+    const by = new Map<string, Created>();
+    for (const e of await listFolder(root, true)) {
+      const seg = e.path.split('/');
+      if (e.tag !== 'file' || !IMG.test(e.name) || seg.length !== depth + 2) continue;
+      const m = seg[depth].normalize('NFC').match(/^(\d{4}-\d{2}-\d{2})_([^_]+)_(.+)$/);
+      if (!m) continue;
+      const path = seg.slice(0, -1).join('/');
+      const c = by.get(path) ?? { date: m[1], round: m[2], what: m[3], count: 0, path };
+      c.count++;
+      by.set(path, c);
+    }
+    return [...by.values()].sort((a, b) => b.date.localeCompare(a.date));
+  } catch {
+    return [];
+  }
+}
+/** 作成済みが、その撮影回のものか */
+export const createdOf = (c: Created, round: string) => {
+  const n = part(round).toLowerCase();
+  return c.round.toLowerCase() === n || c.round.toLowerCase().split('・').includes(n);
+};
+
+/** _Aligne の中の JSON ファイルの場所。ほかの場所や術式マスタを書き換えないよう、「○○.json」というファイル名だけを受け付ける */
+async function alignePath(name: string) {
+  if (!/^[^\\/:*?"<>|\u0000-\u001f]+\.json$/i.test(name) || name.includes('..') || name.startsWith('.')) throw new Error(`使えないファイル名です: ${name}`);
+  return `${await caseRoot()}/${ALIGNE_DIR}/${name}`;
+}
+/** 症例写真/_Aligne/<name> を読む。ファイルがまだなければ null。読めない・中身が壊れているときはエラー */
+export async function readAligneJson<T = unknown>(name: string): Promise<T | null> {
+  return online(async () => {
+    const path = await alignePath(name);
+    const r = await fetch('https://content.dropboxapi.com/2/files/download', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${await token()}`, 'Dropbox-API-Arg': headerJson({ path }), ...(await pathRoot()) },
+    });
+    if (!r.ok) {
+      const body = await r.text();
+      if (r.status === 409 && /not_found/.test(body)) return null;
+      throw new Error(`${name} を読めません（${r.status}）`);
+    }
+    try {
+      return JSON.parse(await r.text()) as T;
+    } catch {
+      throw new Error(`${name} の中身が壊れていて読めません`);
+    }
+  });
+}
+/** 症例写真/_Aligne/<name> に書く（ここだけは上書きする）。権限がなければ NeedRelogin */
+export async function writeAligneJson(name: string, obj: unknown): Promise<void> {
+  await online(async () => {
+    const json = JSON.stringify(obj, null, 2);
+    if (json === undefined) throw new Error('保存する中身がありません');
+    await upload(await alignePath(name), new Blob([json]), { mode: 'overwrite', autorename: false });
+  });
+}
