@@ -145,7 +145,7 @@
 /* iPad 横 */
 @media (max-width: 1100px) {
   #a .top2 { grid-template-columns: 344px minmax(0, 1fr); }
-  #a .ent-art { height: 136px; }
+  #a .ent-art { height: 126px; }
   #a .desk, #a .main { padding-left: 24px; padding-right: 24px; }
   #a .two { grid-template-columns: minmax(0, 1fr) 304px; }
   #a .side { padding: 24px 16px; }
@@ -181,3 +181,55 @@
 /* 院を選ぶまでは、下を使えない見た目にする */
 #a .wait > :nth-child(n + 3):not(.prv) { opacity: .3; pointer-events: none; }
 #a .wait .segs button { background: var(--sf2); color: var(--fg); min-height: 64px; font-size: 16px; }
+
+/* 型の絵：Canva の投稿（写真が入る所）と、出る写真 */
+#a .tp { display: flex; gap: 16px; }
+#a .tp > span > small { display: block; margin-bottom: 4px; white-space: nowrap; }
+#a .post { display: block; position: relative; flex: none; background: var(--sf2); overflow: hidden; border-radius: 4px; }
+#a .slot { position: absolute; box-shadow: 0 0 0 1px var(--mu); background: var(--sf); overflow: hidden; }
+#a .slot canvas { width: 100%; height: 100%; object-fit: cover; }
+#a .outs { display: flex; gap: 8px; align-items: center; justify-content: center; flex: none; }
+#a .outs.col { flex-direction: column; }
+#a .out { position: relative; flex: none; box-shadow: 0 0 0 1.5px var(--fg); }
+#a .out canvas { width: 100%; height: 100%; }
+/* 向きちがいで何枚も出る型は、後ろに重なりを見せる */
+#a .out.many { margin: 0 8px 8px 0; box-shadow: 0 0 0 1.5px var(--fg), 5px 5px 0 -1px var(--bg), 5px 5px 0 .5px var(--mu), 10px 10px 0 -1px var(--bg), 10px 10px 0 .5px var(--mu); }
+#a .t3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+#a .t1 { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; align-items: flex-start; justify-content: flex-start; }
+#a .t1.first { background: var(--sf); }
+#a .t1 .tx { display: grid; }
+#a .t1 .tx b { font-size: 16px; }
+#a .t1 .go { width: 100%; margin-top: auto; }
+#a .groups { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; align-items: start; }
+#a .t2 { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; width: 100%; padding: 12px 0; border-top: 1px solid var(--sf2); }
+#a section > small + .t2 { margin-top: 8px; }
+#a .t2 > span:last-child > * { display: block; }
+#a .mrow { grid-template-columns: 24px auto minmax(0, 1fr) auto; padding: 8px 0; }
+#a .mrow .tp { width: 172px; }
+/* 組み方の小さな図 */
+#a .lay { display: inline-grid; gap: 3px; width: 26px; height: 20px; }
+#a .lay i { border: 1.5px solid currentColor; }
+#a .lay.split, #a .lay.pair { grid-template-columns: 1fr 1fr; }
+#a .lay.pair { gap: 0; } #a .lay.pair i + i { border-left: 0; }
+#a .lay.stack { gap: 0; width: 18px; } #a .lay.stack i + i { border-top: 0; }
+/* TOP の ①・③ */
+#a .cont { background: var(--sf); border-radius: 12px; padding: 16px; display: grid; gap: 16px; }
+#a .six { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+#a .six canvas { width: 100%; }
+#a .six small { display: block; white-space: nowrap; }
+#a .six .yet canvas { opacity: .35; }
+#a .works { display: flex; gap: 24px; }
+#a .works button > * { display: block; }
+#a .wk { height: 132px; margin-bottom: 4px; }
+#a .wk canvas { height: 100%; width: auto; }
+#a .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+#a .load { margin: auto; }
+#a .idx nav { display: flex; gap: 8px; }
+#a .idx nav a { padding: 8px 16px; border-radius: 8px; background: var(--sf2); color: var(--fg); text-decoration: none; }
+#a .idx nav a.on { background: var(--fg); color: #111; }
+@media (max-width: 1100px) {
+  #a .t1 { padding: 12px; }
+  #a .tp { gap: 12px; }
+  #a .groups { gap: 0 24px; }
+}
+@media (max-width: 800px) { #a .t3, #a .groups { grid-template-columns: minmax(0, 1fr); } #a .six { grid-template-columns: repeat(4, 1fr); } }
