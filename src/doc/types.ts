@@ -1,0 +1,258 @@
+/**
+ * 芯のデータの形（①・②・③ で共通）。
+ *
+ * - 作品（Doc）＝ ページの並び。1 ページ（Page）＝ レイヤー（Layer）の重なり（配列の先頭が一番下）。
+ * - 型（CaseType）＝ 写真欄の位置と大きさが決まった作品のひな形。② は型を選ぶ → 写真欄に自動で写真を入れる → 書き出す。
+ * - ③ は同じ作品を自由に直す。① や ② で作った作品を ③ で開いて続きができる。
+ *
+ * 座標はすべてページのピクセル（例: 1080×1350）。回転は度。
+ * 写真そのものは作品に入れない。写真は shotId で参照し、描画するときに PhotoProvider から受け取る。
+ * 医療広告ガイドライン: 写真の形は変えない。明るさ・色味（tone）は ③ だけで、使う人が選んだときだけ。前後ペアは同じ値。
+ *
+ * このファイルは分担の約束ごと。変えるときは統括（メインのセッション）に相談すること。
+ */
+import type { Analysis } from '../detect';
+import type { Angle } from '../classify';
+
+export const DOC_VERSION = 1;
+
+/* ---------- レイヤー ---------- */
+
+export type LayerKind = 'photo' | 'text' | 'shape' | 'image' | 'logo';
+
+export interface LayerBase {
+  id: string;
+  kind: LayerKind;
+  /** レイヤー一覧に出す名前（空なら種類と中身から作る） */
+  name?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** 回転（度、中心まわり） */
+  rot: number;
+  /** 0〜1 */
+  opacity: number;
+  hidden?: boolean;
+  locked?: boolean;
+  /** まとめたレイヤーは同じ groupId を持つ */
+  groupId?: string;
+}
+
+/** 写真欄の中での写真の動かし方（render.ts の Adjust と同じ意味。zoom 1 = 自動で合わせた大きさ） */
+export interface PhotoAdjust {
+  zoom: number;
+  /** 写真欄の幅・高さに対する割合のずれ */
+  dx: number;
+  dy: number;
+  rot: number;
+}
+
+/** 明るさ・色味（③ だけ。既定は全部 0 = なし）。-100〜100 */
+export interface Tone {
+  brightness: number;
+  contrast: number;
+  saturation: number;
+  warmth: number;
+}
+export const NO_TONE: Tone = { brightness: 0, contrast: 0, saturation: 0, warmth: 0 };
+
+export interface PhotoLabel {
+  text: string;
+  /** 'corner' = 左下などの角、'band' = 下の帯、'box' = 箱入り */
+  style: 'corner' | 'band' | 'box';
+  pos: 'tl' | 'tr' | 'bl' | 'br' | 'bc' | 'tc';
+  /** ページの短い辺に対する % */
+  size: number;
+  color: string;
+  bandColor?: string;
+}
+
+export interface PhotoLayer extends LayerBase {
+  kind: 'photo';
+  /** 入れた写真（なければ空の写真欄として描く） */
+  shotId: string | null;
+  /** 型から来た写真欄の役目 */
+  role: 'before' | 'after' | 'single';
+  /** 自動で写真を選ぶときの角度の希望 */
+  angleHint?: Angle;
+  /** 前後ペア。同じ pairId の before と after は顔の位置・大きさ・色をそろえ、「前後を一緒に動かす」の対象になる */
+  pairId?: string;
+  /** 寄りの部位（render.ts の Part） */
+  part?: 'eyes' | 'mouth' | 'nose' | 'chin' | null;
+  adjust: PhotoAdjust;
+  blurEyes: boolean;
+  /** 背景を黒くする強さ 0〜100（0 = そのまま） */
+  blackBg: number;
+  /** 術前・術後の色をそろえる強さ 0〜1 */
+  colorMatch: number;
+  tone: Tone;
+  label: PhotoLabel | null;
+  /** 写真欄の角丸（px） */
+  radius: number;
+  border: { width: number; color: string } | null;
+}
+
+export interface TextLayer extends LayerBase {
+  kind: 'text';
+  text: string;
+  font: string;
+  /** px */
+  size: number;
+  color: string;
+  weight: 400 | 500 | 700 | 900;
+  align: 'left' | 'center' | 'right' | 'justify';
+  vertical: boolean;
+  /** 行の高さ（文字の大きさに対する倍率） */
+  lineHeight: number;
+  letterSpacing: number;
+  /** 文字の後ろの帯 */
+  band: { color: string; padding: number; radius: number } | null;
+  /** 行頭の記号 */
+  bullet: 'none' | 'check' | 'dot';
+  /** 一部の行だけ色を変える（行番号 → 色） */
+  lineColors?: Record<number, string>;
+  stroke?: { width: number; color: string } | null;
+}
+
+export interface ShapeLayer extends LayerBase {
+  kind: 'shape';
+  shape: 'rect' | 'ellipse' | 'line' | 'arrow' | 'chevron';
+  fill: string | null;
+  stroke: { width: number; color: string } | null;
+  /** rect の角丸（px） */
+  radius: number;
+}
+
+export interface ImageLayer extends LayerBase {
+  kind: 'image';
+  /** ImageStore のキー（data URL はストアの中に持つ） */
+  src: string;
+  clip: 'none' | 'circle' | 'rounded' | 'square';
+  radius: number;
+  border: { width: number; color: string } | null;
+}
+
+export interface LogoLayer extends LayerBase {
+  kind: 'logo';
+  /** finish.ts の LOGO_SHAPES の id（public/logos） */
+  logoId: string;
+}
+
+export type Layer = PhotoLayer | TextLayer | ShapeLayer | ImageLayer | LogoLayer;
+
+/* ---------- ページ・作品 ---------- */
+
+export interface Page {
+  id: string;
+  w: number;
+  h: number;
+  /** 背景色（null = 透明） */
+  bg: string | null;
+  bgImage?: { src: string; fit: 'cover' | 'contain' } | null;
+  layers: Layer[];
+}
+
+export type Mode = 'moriya' | 'assistant' | 'manual';
+
+export interface Doc {
+  v: typeof DOC_VERSION;
+  id: string;
+  name: string;
+  pages: Page[];
+  /** どこから作ったか */
+  from: { mode: Mode; typeId?: string; clinicId?: string };
+  /** 患者のフォルダ（この端末の中だけ。書き出す画像には入れない） */
+  patientPath?: string;
+  createdAt: string;
+  updatedAt: string;
+  /** 明るさ・色味を使ったときに一度だけ出す注意を出したか */
+  toneWarned?: boolean;
+}
+
+/* ---------- 型 ---------- */
+
+/** 書き出しの組み方 */
+export type Arrangement =
+  /** 写真欄を全部 1 枚の画像にする */
+  | 'one'
+  /** 写真欄ごとに別々のファイルにする（Canva の写真欄に 1 枚ずつ入れる） */
+  | 'split';
+
+export interface CaseTypeSlot {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  role: 'before' | 'after' | 'single';
+  pairId?: string;
+  angleHint?: Angle;
+}
+
+export interface CaseType {
+  id: string;
+  name: string;
+  /** 初めから入っている型（消せない。隠すことはできる） */
+  builtin: boolean;
+  arrangement: Arrangement;
+  /** ページ（書き出し）の大きさ */
+  w: number;
+  h: number;
+  slots: CaseTypeSlot[];
+  /** ラベルの既定（null = ラベルなし） */
+  label: Omit<PhotoLabel, 'text'> | null;
+  blurEyes: boolean;
+  blackBg: number;
+  /** 提案する角度（順番どおりに作品のページを作る） */
+  angles: Angle[];
+  /** この型を出す院（空 = 全院） */
+  clinics: string[];
+  /** 例: 「Canva の写真欄 424×565 を測った」 */
+  note?: string;
+  hidden?: boolean;
+}
+
+/** 型.json（Dropbox の 症例写真/_Aligne/型.json）の中身 */
+export interface CaseTypeFile {
+  v: 1;
+  /** 自分で作った型 */
+  types: CaseType[];
+  /** 初めから入っている型のうち隠したもの */
+  hiddenBuiltins: string[];
+  /** 院ごとの並び（院 id → 型 id の順番） */
+  order: Record<string, string[]>;
+  updatedAt: string;
+}
+
+/* ---------- 描画するときに渡すもの ---------- */
+
+export interface PhotoSource {
+  /** 解析に使った画像（座標の基準） */
+  photo: HTMLCanvasElement;
+  /** 書き出し用の高解像度画像（あれば使う） */
+  full?: HTMLCanvasElement;
+  analysis: Analysis | null;
+}
+
+export interface RenderCtx {
+  photo(shotId: string): PhotoSource | undefined;
+  image(src: string): HTMLImageElement | HTMLCanvasElement | undefined;
+  logo(logoId: string): HTMLImageElement | undefined;
+}
+
+export interface RenderOptions {
+  /** 1 = ページの実寸。画面のプレビューは小さくする */
+  scale?: number;
+  /** 書き出しのとき true（高解像度の写真を使う） */
+  final?: boolean;
+}
+
+/**
+ * 約束する関数（src/doc/render.ts が実装する）:
+ *   renderPage(page: Page, ctx: RenderCtx, opt?: RenderOptions): HTMLCanvasElement
+ *   renderLayer(c: CanvasRenderingContext2D, layer: Layer, page: Page, ctx: RenderCtx, opt?: RenderOptions): void
+ *   exportDoc(doc: Doc, ctx: RenderCtx, type: 'image/png' | 'image/jpeg'): Promise<{ name: string; blob: Blob }[]>
+ *
+ * 約束する関数（src/doc/model.ts が実装する）:
+ *   newDoc / newPage / newLayer(kind) / cloneDoc / docFromType(type, picks) など
+ */
