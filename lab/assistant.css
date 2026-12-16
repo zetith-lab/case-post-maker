@@ -1,0 +1,183 @@
+/* ② アシスタントと TOP の画面案。余白は 4・8・12・16・24・32、文字は 22 / 16 / 15 / 13 だけ */
+#a[hidden] { display: none; }
+#a:not([hidden]) { min-height: 100vh; display: flex; flex-direction: column; font-size: 15px; line-height: 1.6; letter-spacing: .02em; }
+:where(#a) button { border: 0; background: none; padding: 0; text-align: left; letter-spacing: inherit; line-height: inherit; }
+:where(#a) small, #a .s { font-size: 13px; color: var(--mu); font-weight: 400; }
+#a h1, #a h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.4; }
+#a h3 { margin: 0; font-size: 16px; font-weight: 700; }
+#a b { font-weight: 700; }
+:where(#a) canvas { display: block; max-width: 100%; }
+#a .num { font-family: var(--mono); letter-spacing: 0; }
+#a .warn { color: var(--warn); }
+#a .hr { height: 1px; background: var(--sf2); }
+
+/* 上のバー */
+#a .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 56px; padding: 0 16px; flex: none; border-bottom: 1px solid var(--sf2); }
+#a .bar-l, #a .bar-r { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#a .bar-r { justify-content: flex-end; }
+#a .ic { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 8px; color: var(--fg); }
+#a .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#a .steps { display: flex; gap: 8px; align-items: center; color: var(--mu); font-size: 15px; }
+#a .steps svg { opacity: .5; }
+#a .steps .now { color: var(--fg); font-weight: 700; }
+#a .steps button { color: var(--mu); min-height: 44px; }
+
+/* ボタン */
+#a .go { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 24px; border-radius: 12px; background: var(--ac); color: var(--ac-ink); font-size: 16px; font-weight: 700; }
+#a .sub { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 12px; background: var(--sf2); color: var(--fg); }
+#a .ln { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--fg); }
+#a .ln svg { color: var(--mu); }
+#a .go:disabled { background: var(--sf2); color: var(--mu); }
+#a .segs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--sf); }
+#a .segs button { flex: 1; min-height: 40px; padding: 0 12px; border-radius: 8px; text-align: center; color: var(--mu); white-space: nowrap; }
+#a .segs button.on { background: var(--fg); color: #111; font-weight: 700; }
+#a .tick { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--mu); color: transparent; flex: none; }
+#a .on > .tick, #a .tick.on { background: var(--fg); color: #111; box-shadow: none; }
+
+/* TOP */
+#a .top2 { flex: 1; display: grid; grid-template-columns: 440px minmax(0, 1fr); }
+#a .ents { border-right: 1px solid var(--sf2); padding: 24px 0; display: flex; flex-direction: column; }
+#a .ent { display: grid; gap: 4px; padding: 16px 24px 16px 29px; border-bottom: 1px solid var(--sf2); width: 100%; position: relative; }
+#a .ent h2 { font-size: 16px; color: var(--mu); }
+#a .ent.on { background: var(--sf); padding-top: 24px; padding-bottom: 24px; }
+#a .ent.on h2 { font-size: 22px; color: var(--fg); }
+#a .ent.on::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--ac); }
+#a .ent-art { display: flex; gap: 8px; margin-top: 12px; align-items: flex-end; height: 168px; }
+#a .ent-art canvas { height: 100%; width: auto; }
+#a .desk { padding: 24px 32px 16px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+#a .find { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; border-radius: 12px; background: var(--sf); color: var(--mu); box-shadow: inset 0 0 0 1.5px var(--sf2); }
+#a .find input { flex: 1; min-width: 0; background: none; border: 0; font-size: 16px; padding: 0; outline: none; }
+#a .find:focus-within { box-shadow: inset 0 0 0 1.5px var(--ac); }
+#a .rows > * + * { border-top: 1px solid var(--sf2); }
+#a .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: center; width: 100%; padding: 8px 0; min-height: 56px; }
+#a .row > span:last-child { text-align: right; }
+#a .row small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#a .hd { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+#a .sets { margin-top: auto; display: flex; flex-wrap: wrap; gap: 0 24px; padding: 8px 24px 0 29px; }
+#a .sets button { min-height: 44px; color: var(--mu); font-size: 13px; }
+
+/* 中身の置き方 */
+#a .two { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; }
+#a .main { padding: 24px 32px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+#a .side { border-left: 1px solid var(--sf2); padding: 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; position: sticky; top: 0; height: calc(100vh - 56px); overflow: auto; }
+#a .side .go { width: 100%; }
+#a .end { margin-top: auto; display: grid; gap: 8px; }
+
+/* 撮影回 */
+#a .ses { display: grid; grid-template-columns: 24px 120px 1fr auto; gap: 16px; align-items: center; width: 100%; min-height: 64px; padding: 8px 0; }
+#a .ses:not(.on) { color: var(--mu); }
+#a .made { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; }
+#a .made .ims { display: flex; gap: 4px; height: 72px; }
+#a .made canvas { height: 100%; width: auto; }
+
+/* 型を選ぶ */
+#a .feat { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 24px; }
+#a .f1 { background: var(--sf); border-radius: 12px; padding: 16px; display: grid; gap: 12px; grid-template-rows: auto 1fr; }
+#a .f1 .pw { display: flex; gap: 12px; justify-content: center; align-items: center; height: 296px; background: #000; padding: 8px; }
+#a .f1 .pw canvas { max-height: 100%; width: auto; }
+#a .f2 { display: grid; grid-template-rows: 1fr 1fr; }
+#a .f2 button { display: grid; grid-template-columns: 168px 1fr; gap: 16px; align-items: center; width: 100%; }
+#a .f2 button + button { border-top: 1px solid var(--sf2); }
+#a .f2 .pw { display: flex; gap: 4px; height: 128px; align-items: center; justify-content: center; }
+#a .f2 .pw canvas { max-height: 100%; width: auto; min-width: 0; }
+#a .rest { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
+#a .rest button { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 64px; width: 100%; border-top: 1px solid var(--sf2); padding: 4px 0; }
+#a .rest .pw { display: flex; gap: 2px; height: 48px; justify-content: center; }
+#a .rest .pw canvas { max-height: 100%; width: auto; min-width: 0; object-fit: contain; }
+#a .rest small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 写真 */
+#a .units { display: grid; gap: 24px; align-content: start; }
+#a .units.n1 { grid-template-columns: 1fr; flex: 1; align-content: stretch; }
+#a .units.n6 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 16px; }
+#a .unit-h { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+#a .unit-h > span:nth-child(2) { flex: 1; min-width: 0; }
+#a .shots { display: flex; gap: 12px; justify-content: center; background: #000; position: relative; }
+#a .n1 .shots { height: calc(100vh - 248px); padding: 12px; gap: 24px; }
+#a .n1 .shots canvas { height: 100%; width: auto; }
+#a .shots canvas { width: 100%; }
+#a .ph { position: relative; display: block; }
+#a .n1 .ph { height: 100%; }
+#a .hit { position: absolute; top: 0; bottom: 0; width: 50%; }
+#a .hit.r { left: 50%; } #a .hit.l { left: 0; }
+#a .hit.on { box-shadow: inset 0 0 0 3px var(--ac); }
+#a .unit.off .shots { opacity: .35; }
+#a .acts { display: flex; gap: 4px; justify-content: space-between; }
+#a .acts button { min-height: 44px; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--mu); }
+#a .opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+#a .opt + .opt { border-top: 1px solid var(--sf2); }
+#a .opt select, #a .opt input { font-size: 15px; max-width: 168px; padding-top: 8px; padding-bottom: 8px; border-radius: 8px; }
+#a .cnd { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#a .cnd button { position: relative; background: #000; }
+#a .cnd button.on { outline: 3px solid var(--ac); }
+#a .cnd span { display: block; padding: 4px 8px; font-size: 13px; background: var(--sf); color: var(--mu); }
+
+/* 書き出し */
+#a .files { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; align-content: start; }
+#a .files.big { grid-template-columns: repeat(2, minmax(0, 300px)); gap: 24px; }
+#a .files small { display: block; margin-top: 4px; }
+#a .copy { display: grid; }
+#a .copy button { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 8px 0; width: 100%; min-height: 56px; border-top: 1px solid var(--sf2); }
+#a .copy svg { color: var(--mu); }
+#a .ok { display: flex; gap: 8px; align-items: center; }
+
+/* 型を作る */
+#a .form2 { display: grid; gap: 0; }
+#a .fl { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 16px; padding: 12px 0; align-items: start; border-top: 1px solid var(--sf2); }
+#a .fl:first-child { border-top: 0; }
+#a .fl > span:first-child { padding-top: 8px; color: var(--mu); }
+#a .fl input[type=text] { width: 100%; border-radius: 8px; }
+#a .ch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#a .ch button:not(.m-switch) { min-height: 40px; padding: 0 12px; border-radius: 8px; background: var(--sf2); color: var(--fg); display: inline-flex; gap: 8px; align-items: center; }
+#a .ch button.on { background: var(--fg); color: #111; font-weight: 700; }
+#a .ch input { width: 96px !important; text-align: right; }
+#a .side .pvbox { background: #000; padding: 12px; display: flex; gap: 12px; justify-content: center; }
+#a .side .pvbox canvas { max-height: 300px; width: auto; min-width: 0; }
+
+/* 型の並べ替え */
+#a .mrow { display: grid; grid-template-columns: 24px 88px minmax(0, 1fr) auto; gap: 16px; align-items: center; min-height: 64px; border-top: 1px solid var(--sf2); }
+#a .mrow .pw { display: flex; gap: 2px; height: 48px; justify-content: center; }
+#a .mrow .pw canvas { max-height: 100%; width: auto; min-width: 0; }
+#a .mrow.hid { opacity: .45; }
+#a .mrow .ch { gap: 0; flex-wrap: nowrap; }
+#a .mrow .ch button { background: none; min-height: 44px; padding: 0 12px; color: var(--mu); }
+
+/* iPad 横 */
+@media (max-width: 1100px) {
+  #a .top2 { grid-template-columns: 344px minmax(0, 1fr); }
+  #a .ent-art { height: 136px; }
+  #a .desk, #a .main { padding-left: 24px; padding-right: 24px; }
+  #a .two { grid-template-columns: minmax(0, 1fr) 304px; }
+  #a .side { padding: 24px 16px; }
+  #a .f1 .pw { height: 248px; }
+  #a .f2 button { grid-template-columns: 120px 1fr; gap: 12px; }
+  #a .f2 .pw { height: 104px; }
+  #a .rest { gap: 0 24px; }
+  #a .units.n6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #a .fl { grid-template-columns: 112px minmax(0, 1fr); }
+  #a .files.big { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #a .ses { grid-template-columns: 24px 96px 1fr auto; }
+}
+/* iPad 縦・狭い幅：右の欄は下へ（実装ではボトムシート） */
+@media (max-width: 800px) {
+  #a .top2, #a .two, #a .feat, #a .rest { grid-template-columns: minmax(0, 1fr); }
+  #a .ents, #a .side { border: 0; }
+  #a .side { position: static; height: auto; }
+  #a .side { border-top: 1px solid var(--sf2); }
+  #a .bar .steps > :not(.now) { display: none; }
+}
+
+/* 一覧（#なしで開いたとき） */
+#a .idx { padding: 24px; display: grid; gap: 32px; }
+#a .idx section { display: grid; gap: 8px; }
+#a .idx .fr { display: flex; gap: 24px; flex-wrap: wrap; }
+#a .idx iframe { border: 1px solid var(--sf2); transform-origin: 0 0; transform: scale(.5); position: absolute; left: 0; top: 0; }
+#a .idx .fr > div { position: relative; overflow: hidden; }
+
+#a small { text-wrap: pretty; }
+#e:empty { display: none; }
+#a .pw canvas { object-fit: contain; }
+#a .prv { margin-top: auto; }
+/* 院を選ぶまでは、下を使えない見た目にする */
+#a .wait > :nth-child(n + 3):not(.prv) { opacity: .3; pointer-events: none; }
+#a .wait .segs button { background: var(--sf2); color: var(--fg); min-height: 64px; font-size: 16px; }
