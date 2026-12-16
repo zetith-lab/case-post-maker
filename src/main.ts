@@ -10,6 +10,7 @@ import { PART_LABEL, newSide, type Layout, type PairState, type Part, type Side 
 import { PROGRESS_OPTIONS, buildPrompt, progressText, type Progress, type PromptInput } from './prompt';
 import { loadSettings, saveSettings } from './settings';
 import * as dbx from './dropbox';
+import { sendButton, skeleton, toast as notice } from './ui/motion';
 import { openEditor } from './editor';
 import { icon } from './icons';
 import * as F from './finish';
@@ -602,6 +603,13 @@ function showTop(error = '') {
 // =====================================================================
 // 患者・撮影回
 // =====================================================================
+/** 撮影回の名前（loadRounds で rounds に付ける名前と同じ。作成済みのフォルダ名にも使う） */
+const roundKey = (s: dbx.Session) => (dbx.isBefore(s) ? 'Before' : s.name);
+/** 2026-12-16 → 12/16（今年でなければ年も出す） */
+const createdDate = (ymd: string) => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return `${y === new Date().getFullYear() ? '' : `${y}/`}${m}/${d}`;
+};
 async function showPatient(p: dbx.Patient) {
   setScreen('patient');
   // フォルダの院・医師から、院・医師の設定を選び直す
@@ -655,7 +663,8 @@ async function showPatient(p: dbx.Patient) {
   const box = h(`<section class="list sess"></section>`);
   list.forEach((s, i) => {
     const row = h(`<button class="sessrow" aria-pressed="${on.has(i)}"><span class="ck">${icon('check', 14)}</span>
-      <span class="sess-t"><b>${esc(dbx.isBefore(s) ? 'Before' : s.name)}</b><small>${s.files.length}枚</small></span></button>`);
+      <span class="sess-t"><b>${esc(dbx.isBefore(s) ? 'Before' : s.name)}</b><small>${s.files.length}枚</small></span>
+      <span class="made-slot" style="margin-left:auto;display:grid;gap:2px;min-width:96px;text-align:right">${skeleton(1, 20)}</span></button>`);
     row.onclick = () => {
       on.has(i) ? on.delete(i) : on.add(i);
       row.setAttribute('aria-pressed', String(on.has(i)));
@@ -664,6 +673,17 @@ async function showPatient(p: dbx.Patient) {
     box.append(row);
   });
   app.append(box);
+  // 作成済みの画像があれば、撮影回の行に書き添える（読み終わってから。読めないときは何も出さない）
+  void dbx.listCreated(p).then((made) => {
+    list.forEach((s, i) => {
+      const slot = $('.made-slot', box.children[i]);
+      const mine = made.filter((c) => dbx.createdOf(c, roundKey(s)));
+      if (!mine.length) return slot.remove();
+      const [c] = mine;
+      const more = mine.length > 1 ? ` ほか${mine.length - 1}件` : '';
+      slot.innerHTML = `<span class="m-badge" style="justify-self:end;line-height:1.3">作成済み ${createdDate(c.date)}</span><small class="note" style="line-height:1.3">${esc(c.what)}・${c.count}枚${more}</small>`;
+    });
+  });
   app.append(h(`<p class="note">選んだ撮影回の写真をまとめて読み込み、向きを自動で分けます。</p>`));
   const foot = h(`<div class="foot"><button class="btn" id="load"></button></div>`);
   app.append(foot);
@@ -2266,7 +2286,18 @@ async function doExport() {
   const desc = `${list.length}件 · ${fin.size.w}×${fin.size.h}${finFrom ? ' · ' + finFrom.name : ''}`;
   made.unshift({ kind, desc, at: dateLabel(new Date().toISOString()) });
   if (patient) pushRecent(patient, F.MAKE_LABEL[kind]);
-  showExport(files);
+  showExport(files, createdInfo(used));
+}
+
+/** 作成済みに保存するときの行き先。保存できないとき（端末の写真・複数症例）は理由の文 */
+type SaveTo = { p: dbx.Patient; rounds: string[]; what: string } | string;
+function createdInfo(used: Shot[]): SaveTo {
+  // 複数症例には別の患者の写真も入るので、1人の患者のフォルダには入れない
+  if (kind === 'multi') return '複数症例の画像は、Dropbox の作成済みには保存できません（患者ごとに分けて保存するため）。';
+  if (!patient || !roundSessions.length) return '';
+  const rs = rounds.filter((r) => r.shots.some((s) => used.includes(s)));
+  const after = rs.filter((r) => !r.isBefore);
+  return { p: patient, rounds: (after.length ? after : rs).map((r) => r.name), what: purposeDef(purpose).label };
 }
 
 /** 書き出しに使う写真（元サイズを読む分） */
@@ -2334,7 +2365,7 @@ function toFile(c: HTMLCanvasElement, name: string, type: string): Promise<File>
   );
 }
 
-function showExport(files: { file: File; prev: HTMLCanvasElement }[]) {
+function showExport(files: { file: File; prev: HTMLCanvasElement }[], to: SaveTo) {
   setScreen('export');
   app.replaceChildren(h(topBar(backBtn('仕上げに戻る'), '書き出し')), h(prog(5)));
   app.append(
@@ -2354,6 +2385,7 @@ function showExport(files: { file: File; prev: HTMLCanvasElement }[]) {
   const foot = h(`<div class="foot">
     <button class="btn" id="share">${icon('share', 18)}${canShare ? `${files.length}枚を写真に保存` : `${files.length}枚をダウンロード`}</button>
     <div class="cont">
+      ${typeof to === 'string' ? (to ? `<p class="note">${esc(to)}</p>` : '') : `<button class="btn ghost" id="dbxsave">${icon('folder', 18)}<span>Dropbox の作成済みに保存</span></button><div class="cont" id="dbxst" role="status"></div>`}
       <button class="btn ghost" id="again">${icon('refresh', 18)}${patient ? '同じ患者で別のものを作る' : '別のものを作る'}</button>
       ${kind === 'pair' || kind === 'stack' ? `<button class="btn ghost" id="stock">${icon('plus', 18)}複数症例のストックに入れる<small class="note">（${stock.length}件）</small></button>` : ''}
       <div class="two"><button class="btn ghost" id="prompt">${icon('copy', 18)}依頼文</button><button class="btn ghost" id="top">TOP へ</button></div></div></div>`);
@@ -2380,6 +2412,7 @@ function showExport(files: { file: File; prev: HTMLCanvasElement }[]) {
     $('#share').classList.add('ghost');
     $('#again').classList.remove('ghost');
   };
+  if (typeof to !== 'string') bindCreated(plain, to, $<HTMLButtonElement>('#dbxsave'), $('#dbxst'));
   $('#again').onclick = showMake;
   const st = document.querySelector<HTMLButtonElement>('#stock');
   if (st)
@@ -2390,6 +2423,50 @@ function showExport(files: { file: File; prev: HTMLCanvasElement }[]) {
     };
   $('#prompt').onclick = showPrompt;
   $('#top').onclick = () => showTop();
+}
+
+/** 「Dropbox の作成済みに保存」ボタンの動き。進み具合・保存先・できなかった理由を st に出す */
+function bindCreated(files: File[], to: Exclude<SaveTo, string>, b: HTMLButtonElement, st: HTMLElement) {
+  const text = (t: string) => ($('span', b).textContent = t);
+  const date = new Date();
+  let done = 0; // 途中で失敗したら、もう一度押したときに残りだけを送る
+  b.onclick = async () => {
+    if (done >= files.length) return;
+    const start = done;
+    const busy = () => st.replaceChildren(h(`<p class="note center">保存中… ${done} / ${files.length}枚</p>`));
+    busy();
+    b.classList.remove('m-invalid');
+    try {
+      const { folder } = await sendButton(b, () => dbx.uploadCreated(to.p, { ...to, date }, files.slice(start), (n) => ((done = start + n), busy())));
+      st.replaceChildren(h(`<p class="note">${files.length}枚を保存しました。場所：${esc(folder.replace(/^\//, '').replace(/\//g, ' / '))}</p>`));
+      notice(`Dropbox の作成済みに ${files.length} 枚保存しました`);
+      // sendButton は少しすると元のボタンに戻すので、その後で「保存済み」にする（同じ画像を二重に保存しないように）
+      setTimeout(() => {
+        text('Dropbox に保存済み');
+        b.disabled = true;
+      }, 1700);
+    } catch (e) {
+      console.error(e);
+      text(done ? `残りの${files.length - done}枚をもう一度保存` : 'もう一度 Dropbox に保存');
+      const why = `${done ? `${files.length}枚のうち${done}枚だけ保存できました。` : 'Dropbox に保存できませんでした。'}${String((e as Error).message ?? e)}`;
+      st.replaceChildren(h(alertBox(why)));
+      notice(why, { error: true, ms: 5000 });
+      if (e instanceof dbx.NeedRelogin || !dbx.isLoggedIn()) {
+        const re = h(`<div class="cont"><button class="btn ghost">Dropbox にログインし直す</button>
+          <p class="note">Dropbox の画面に移ります。作った画像は残らないので、先にダウンロードしておくと安心です。戻ったら、TOP の最近の患者を開いて「続きから」を押すと、仕上げの画面から書き出し直せます。</p></div>`);
+        const rb = $<HTMLButtonElement>('button', re);
+        rb.onclick = () => {
+          rb.disabled = true;
+          saveNow();
+          dbx.loginAgain().catch((err) => {
+            rb.disabled = false;
+            alert(String(err.message ?? err));
+          });
+        };
+        st.append(re);
+      }
+    }
+  };
 }
 
 // =====================================================================
