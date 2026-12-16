@@ -1,0 +1,95 @@
+/**
+ * 動作確認用の、にせの Dropbox。fetch を差し替えて、この端末のメモリの中だけで読み書きする（外には何も送らない）。
+ * 本体（http://localhost:5176/）のコンソールで：
+ *   const f = await import('/lab/fake-dropbox.ts'); await f.install()          … 描いた顔の、架空の患者
+ *   await f.install({ real: 'ik' })                                            … testdata の写真（読むだけ）
+ * そのあと __cp.top() で TOP を描き直す。f.files で書き込まれたものを見られる。fail で失敗を試せる。
+ */
+import { fakeRound } from '../src/assistant/sample-face';
+import { REAL_SETS } from './real-photos';
+
+export const files = new Map<string, () => Promise<Blob>>();
+/** 失敗させたいとき：'upload'（書けない）・'scope'（権限なし）・'thumb'（写真が読めない）と、あと何回失敗させるか */
+export const fail: { what: string; times: number; after: number } = { what: '', times: 0, after: 0 };
+export const opt = { wait: 60 };
+const ROOT = '/症例写真';
+const DIR = `${ROOT}/見本医師/銀_99001_ミホン ハナ_鼻尖形成_小鼻縮小`;
+const failing = (what: string) => {
+  if (fail.what !== what || fail.times <= 0) return false;
+  if (fail.after > 0) return fail.after--, false;
+  fail.times--;
+  return true;
+};
+const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+const entry = (path: string, tag: 'file' | 'folder') => ({ '.tag': tag, name: path.split('/').pop()!, path_display: path });
+
+function list(path: string, recursive: boolean) {
+  const out = new Map<string, 'file' | 'folder'>();
+  for (const f of files.keys()) {
+    if (!f.startsWith(`${path}/`)) continue;
+    const seg = f.slice(path.length + 1).split('/');
+    for (let i = 1; i <= (recursive ? seg.length : 1); i++) out.set([path, ...seg.slice(0, i)].join('/'), i === seg.length ? 'file' : 'folder');
+  }
+  return [...out].map(([p, t]) => entry(p, t));
+}
+const b64 = async (b: Blob) => {
+  const a = new Uint8Array(await b.arrayBuffer());
+  let s = '';
+  for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192));
+  return btoa(s);
+};
+
+export async function install(o: { real?: string } = {}) {
+  files.clear();
+  if (o.real) {
+    const s = REAL_SETS[o.real];
+    for (const [k, name] of [[s.before, 'Before'], [s.after, s.after]])
+      for (const n of (await (await realFetch(`/lab-photos/${o.real}/${k}`)).json()) as string[])
+        files.set(`${DIR}/${name}/${n}`, async () => (await realFetch(`/lab-photos/${o.real}/${k}/${encodeURIComponent(n)}`)).blob());
+  } else
+    for (const [name, look] of [
+      ['Before', { skin: [178, 134, 112], nose: 0.2, seed: 11 }],
+      ['2w', { skin: [205, 160, 138], nose: 0.1, seed: 21 }],
+      ['1M', { skin: [222, 178, 154], nose: 0, seed: 29 }],
+    ] as const)
+      for (const [i, s] of fakeRound(`fake-${name}`, { ...look, skin: [...look.skin] as [number, number, number] }).entries())
+        files.set(`${DIR}/${name}/IMG_${String(i + 1).padStart(3, '0')}.JPG`, () => new Promise((r) => s.photo.toBlob((b) => r(b!), 'image/jpeg', 0.95)));
+  localStorage.setItem('case-post-maker-dropbox-v2', JSON.stringify({ refresh: 'fake' }));
+  window.fetch = fake;
+}
+const realFetch = window.fetch.bind(window);
+const fake: typeof fetch = async (input, init) => {
+  const url = String(input instanceof Request ? input.url : input);
+  if (!/dropbox/.test(url) || url.startsWith(location.origin)) return realFetch(input as RequestInfo, init);
+  await new Promise((r) => setTimeout(r, opt.wait));
+  const at = url.replace(/^https:\/\/[^/]+\//, '');
+  const head = new Headers(init?.headers);
+  const arg = JSON.parse(head.get('Dropbox-API-Arg') ?? (typeof init?.body === 'string' ? init.body : '{}') ?? '{}');
+  switch (at) {
+    case 'oauth2/token': return json({ access_token: 'fake', expires_in: 14400 });
+    case '2/users/get_current_account': return json({ name: { display_name: '見本' }, email: '', root_info: { root_namespace_id: '1', home_namespace_id: '1' } });
+    case '2/files/get_metadata': return arg.path === ROOT ? json(entry(ROOT, 'folder')) : json({}, 409);
+    case '2/files/search_v2': return json({ matches: [{ metadata: { metadata: entry(DIR, 'folder') } }], has_more: false });
+    case '2/files/list_folder': return json({ entries: list(arg.path, !!arg.recursive), has_more: false });
+    case '2/files/get_thumbnail_batch': {
+      const entries = [];
+      for (const e of arg.entries as { path: string }[]) entries.push(failing('thumb') ? { '.tag': 'failure' } : { '.tag': 'success', thumbnail: await b64(await files.get(e.path)!()) });
+      return json({ entries });
+    }
+    case '2/files/download': {
+      const f = files.get(arg.path);
+      if (!f || failing('download')) return json({ error_summary: 'path/not_found/' }, 409);
+      return new Response(await f());
+    }
+    case '2/files/upload': {
+      if (failing('scope')) return json({ error_summary: 'missing_scope/' }, 401);
+      if (failing('upload')) return json({ error_summary: 'other' }, 500);
+      const b = init!.body as Blob;
+      let p = arg.path as string;
+      for (let i = 1; files.has(p) && arg.mode === 'add'; i++) p = (arg.path as string).replace(/(\.\w+)$/, ` (${i})$1`);
+      files.set(p, async () => b);
+      return json({ path_display: p });
+    }
+  }
+  throw new Error(`にせの Dropbox にない呼び出し: ${at}`);
+};

@@ -51,14 +51,14 @@ function draw() {
   const us = unitsOf(doc);
   const n = us.filter((u) => !S.off.has(u[0].id)).reduce((v, u) => v + u.length, 0);
   const h = us.length > 2 ? 320 : 560;
-  const cell = (p: Page) => `<span class="ph">${pic(doc, p, h)}${photosOf(p)
+  const cell = (p: Page) => `<span class="ph" style="--r:${p.w / p.h}">${pic(doc, p, h)}${photosOf(p)
     .map((l) => `<button class="hit ${S.sel === l.id ? 'on' : ''}" style="left:${(l.x / p.w) * 100}%;top:${(l.y / p.h) * 100}%;width:${(l.w / p.w) * 100}%;height:${(l.h / p.h) * 100}%" data-sel="${l.id}" aria-pressed="${S.sel === l.id}" aria-label="${side(l)}・${ANGLE_LABEL[l.angleHint ?? 'front']}の写真を選ぶ"></button>`)
     .join('')}</span>`;
   const unit = (u: Page[]) => {
     const miss = lacks(u), use = !S.off.has(u[0].id);
     return `<section class="unit ${use ? '' : 'off'}"><div class="unit-h"><button class="ic" style="width:44px;margin:0 -10px" data-use="${u[0].id}" aria-pressed="${use}" aria-label="${unitName(u)}を書き出す" ${miss.length ? 'disabled' : ''}><span class="tick ${use ? 'on' : ''}">${icon('check', 14)}</span></button>
-      <span><b>${unitName(u)}</b>${miss.length ? `　<small class="warn">${[...new Set(miss.map(side))].join('・')}がありません</small>` : ''}</span>
-      <button class="ln s" data-edit="${photosOf(u[0])[0].id}" ${miss.length === u.flatMap(photosOf).length ? 'disabled' : ''}>${icon('sliders', 18)}調整</button></div><div class="shots">${u.map(cell).join('')}</div></section>`;
+      <span><b>${unitName(u)}</b>${miss.length ? `　<small class="warn">${[...new Set(miss.map(side))].join('・')} の写真がありません</small>` : ''}</span>
+      <button class="ln s" data-edit="${photosOf(u[0])[0].id}" ${miss.length === u.flatMap(photosOf).length ? 'disabled' : ''}>${icon('sliders', 18)}調整</button></div><div class="shots ${u.length > 1 && u[0].w / u[0].h > 1.4 ? 'col' : ''}" style="--n:${u.length}">${u.map(cell).join('')}</div></section>`;
   };
   const root = view('as-photos', () => `${bar('photos', 'types', `<button class="ic" data-undo aria-label="取り消す" ${canUndo() ? '' : 'disabled'}>${icon('undo')}</button><button class="ic" data-redo aria-label="やり直す" ${canRedo() ? '' : 'disabled'}>${icon('redo')}</button>`)}
     <div class="two pull ${sheetOpen ? 'open' : ''}"><main class="main"><div class="hd"><span><h1>${esc(type.name)}</h1><small>${placeOf(type).where}。${placeOf(type).use}</small></span><small>${spec(type)}</small></div>${loadLine()}
@@ -83,7 +83,7 @@ function common(us: Page[][]): string {
       ${part ? `<label class="opt"><span>寄る部位</span><select data-part>${(Object.keys(PART_LABEL) as Part[]).map((k) => `<option value="${k}" ${k === part ? 'selected' : ''}>${PART_LABEL[k]}</option>`).join('')}</select></label>` : ''}
       ${rounds.length > 1 ? `<label class="opt"><span>術後の回</span><select data-after>${rounds.map(({ r, i }) => `<option value="${i}" ${i === S.o.after ? 'selected' : ''}>${esc(roundShort(r))}</option>`).join('')}</select></label>` : ''}
       <div class="opt"><span>ラベル</span>${switchHtml('lb', all.some((l) => l.label), 'ラベル')}</div>
-      ${all.some((l) => l.label && l.role !== 'before') ? `<label class="opt"><span>経過の表記</span><input data-word value="${esc(S.o.afterLabel)}" style="width:136px"></label>` : ''}
+      ${all.some((l) => l.label && l.role !== 'before') ? `<label class="opt"><span>経過の表記</span><input data-word value="${esc(textFor('after'))}" style="width:168px"></label>` : ''}
       <div class="opt"><span>目元ぼかし</span>${switchHtml('bl', all.every((l) => l.blurEyes), '目元ぼかし')}</div>
       <div class="opt"><span>背景を黒く</span>${switchHtml('bg', all.every((l) => l.blackBg > 0), '背景を黒く')}</div></div>
       <small>写真を押すと、入れ替えの候補が出ます</small>`;
@@ -98,7 +98,7 @@ function chosen(): string {
   return `<div class="hd"><h3>${esc(side(l))}・${ANGLE_LABEL[l.angleHint ?? 'front']}</h3><button class="ic" data-sel="" aria-label="選ぶのをやめる" style="margin:-12px">${icon('close', 18)}</button></div>
       ${all.length ? `<small>同じ向きの写真が先です。押すとすぐ入れ替わります。長く押すと大きく見られます</small>
       <div class="cnd">${six.map((s) => `<button data-swap="${s.id}" class="${s.id === l.shotId ? 'on' : ''}" aria-label="${shotLabel(s)}の写真にする">${put(thumbOf(s, 240, 320))}<span>${shotLabel(s).replace(/（.*/, '')}</span></button>`).join('')}</div>
-      <button class="ln s" data-all>${icon('grid', 18)}${esc(side(l))}の ${num(all.length)} 枚すべてから選ぶ</button>` : `<small class="warn">${esc(side(l))}の写真がありません</small>`}<div class="hr"></div>
+      <button class="ln s" data-all>${icon('grid', 18)}<span>${esc(side(l))}の ${num(all.length)} 枚すべてから選ぶ</span></button>` : `<small class="warn">${esc(side(l))}の写真がありません</small>`}<div class="hr"></div>
       <div><div class="opt"><span>この写真のラベル</span>${switchHtml('lb1', !!l.label, 'この写真のラベル')}</div>
       ${l.label && l.label.style !== 'band' ? `<label class="opt"><span>ラベルの位置</span><select data-pos>${POS.map(([k, t]) => `<option value="${k}" ${k === l.label!.pos ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}</div>
       ${l.shotId ? `<button class="sub" data-edit="${l.id}">${icon('sliders', 18)}位置・ぼかし・色を調整</button>` : ''}`;
@@ -163,13 +163,13 @@ function bind(root: HTMLElement) {
   change('[data-part]', (v) => (rebuild({ part: v as Part, angles: undefined }), draw()));
   change('[data-after]', (v) => {
     const i = Number(v);
-    rebuild({ after: i, afterLabel: S.rounds[i].label });
+    rebuild({ after: i, afterLabel: S.rounds[i].label, word: undefined });
     const at = S.hi;
     draw();
     toast(`${roundShort(S.rounds[i])}の写真に変えました`, { undo: () => S.hi === at && step(-1) && host.screen() === 'as-photos' && draw() });
   });
   change('[data-word]', (v) => {
-    S.o = { ...S.o, afterLabel: v.trim() || S.rounds[S.o.after]?.label || 'AFTER' };
+    S.o = { ...S.o, word: v.trim() || undefined }; // 空にすると、院の言葉づかいに戻る
     const all = allPhotos(S.doc!).filter((l) => l.role !== 'before' && l.label);
     let d = S.doc!;
     for (const l of all) d = updateLayers(d, l.id, { label: { ...l.label!, text: textFor(l.role) } });

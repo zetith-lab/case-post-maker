@@ -3001,6 +3001,7 @@ if (import.meta.env.DEV) {
       AS.openLocal(rounds, showLocal);
     },
     as: () => AS.state,
+    top: () => showTop(),
   };
 }
 

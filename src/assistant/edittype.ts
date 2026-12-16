@@ -126,7 +126,7 @@ function draw() {
       <div class="fl"><span>寄る部位</span>${ch('part', [['', '顔全体', !F.part], ...(Object.keys(PART_LABEL) as Part[]).map((p): [string, string, boolean] => [p, PART_LABEL[p], F.part === p])])}</div>
       <div class="fl"><span>目元ぼかし</span><div class="ch" style="min-height:44px">${switchHtml('fb', F.blur, '目元ぼかし')}<small>初めからかけておく</small></div></div>
       <div class="fl"><span>出す院</span>${ch('clinics', outs)}</div></div></main>
-    <aside class="side"><h3>この型の絵</h3><div>${typePic(t, 232, innerWidth > 1100 ? 164 : 126, placeFor(F.use, F.w, F.h, split), true)}</div>
+    <aside class="side"><h3>この型の絵</h3><div>${typePic(t, 208, 108, placeFor(F.use, F.w, F.h, split), true)}</div>
       <div><div class="opt"><span>書き出す大きさ</span>${num(`${w}×${h}`)}</div><div class="opt"><span>枚数</span><span>${num(pages)} 枚</span></div></div>
       ${k > 1 ? '<small>写真欄が小さいので、縦横比はそのままで大きく書き出します</small>' : ''}
       <div class="end"><small>${typesIn()}</small><button class="go" data-savetype>${F.id ? '直した内容を保存' : '型を保存'}</button></div></aside></div>`);
