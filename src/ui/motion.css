@@ -36,7 +36,7 @@ button:active:not(:disabled), .m-press:active { transform: scale(.96); }
 /* 09 トースト（上から短く） */
 .m-toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 14px); z-index: 60; transform: translate(-50%, -140%);
   display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 12px; background: var(--fg); color: var(--bg);
-  font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.35); transition: transform var(--m-mid) var(--m-ease); max-width: calc(100vw - 32px); }
+  font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.35); transition: transform var(--m-mid) var(--m-ease); width: max-content; max-width: calc(100vw - 32px); }
 .m-toast.on { transform: translate(-50%, 0); }
 .m-toast button { border: 0; background: none; color: #8a6418; font-weight: 700; }
 .m-toast.err { background: var(--danger); color: #fff; }

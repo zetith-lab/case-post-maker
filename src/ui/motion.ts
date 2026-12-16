@@ -35,8 +35,11 @@ export function shake(el: HTMLElement) {
   void el.offsetWidth;
   el.classList.add('m-shake', 'm-invalid');
   el.addEventListener('animationend', () => el.classList.remove('m-shake'), { once: true });
-  const clear = () => { el.classList.remove('m-invalid'); el.removeEventListener('input', clear); };
+  const clear = () => { el.classList.remove('m-invalid'); el.removeEventListener('input', clear); el.removeEventListener('click', clear); };
   el.addEventListener('input', clear);
+  el.addEventListener('click', clear);
+  // 入力欄でないもの（ボタンなど）は少したったら赤い枠を外す
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) setTimeout(clear, 1500);
 }
 
 /** 03/05/11 ✓ などを弾ませる */
