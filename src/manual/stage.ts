@@ -270,7 +270,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       begin(e, ids, (x, y) => {
         const px = mx + vx + x - gest!.sx - ax, py = my + vy + y - gest!.sy - ay;
         const s = Math.max(min, (px * 2 * vx + py * 2 * vy) / len2);
-        badge = one?.kind === 'text' ? `文字 ${Math.round(one.size * s)}` : `${Math.round(b.w * s)} × ${Math.round(b.h * s)}`;
+        badge = one?.kind === 'text' ? `テキスト ${Math.round(one.size * s)}` : `${Math.round(b.w * s)} × ${Math.round(b.h * s)}`;
         put((l) => scaleAbout(l, s, ax, ay));
       }, { draw });
     } else if (one) {
@@ -520,7 +520,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     ed.editing = id;
     const ta = document.createElement('textarea');
     ta.className = 'mn-ta';
-    ta.setAttribute('aria-label', '文字を打つ');
+    ta.setAttribute('aria-label', 'テキストを打つ');
     ta.value = l.text;
     styleText(ta, l);
     ta.oninput = () => {

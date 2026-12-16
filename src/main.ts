@@ -1489,11 +1489,11 @@ function showSheet() {
         <div class="chips">
           <button class="chip" data-mv="-1" ${sheetSel === 0 ? 'disabled' : ''} aria-label="前へ">${icon('left', 16)}前へ</button>
           <button class="chip" data-mv="1" ${sheetSel >= s.picks.length - 1 ? 'disabled' : ''} aria-label="後ろへ">後ろへ${icon('right', 16)}</button></div>
-        <label class="fld"><span>このマスの表記</span><input id="lab" value="${esc(s.labels[sheetSel] ?? '')}" ${s.showLabels ? '' : 'disabled'}></label></section>`),
+        <label class="fld"><span>このマスの時期ラベル</span><input id="lab" value="${esc(s.labels[sheetSel] ?? '')}" ${s.showLabels ? '' : 'disabled'}></label></section>`),
     );
   }
   R.append(
-    h(`<section class="card ctl"><div class="rowx"><span>${icon('text', 16)}時期の表記</span>${toggle('showlab', s.showLabels)}</div></section>`),
+    h(`<section class="card ctl"><div class="rowx"><span>${icon('text', 16)}時期ラベル</span>${toggle('showlab', s.showLabels)}</div></section>`),
   );
   app.append(
     h(`<div class="foot row2"><button class="btn" id="next" ${s.picks.length ? '' : 'disabled'}>仕上げへ ${icon('chev', 18)}</button>
@@ -1671,7 +1671,7 @@ let finTab = 'size';
 let logoOk: Record<string, boolean> = {};
 const FIN_TABS: [string, string, string][] = [
   ['size', 'size', 'サイズ'],
-  ['label', 'text', '表記'],
+  ['label', 'text', '時期ラベル'],
   ['divider', 'lr', '並び'],
   ['heading', 'type', '見出し'],
   ['tags', 'layers', 'タグ'],
@@ -1679,7 +1679,7 @@ const FIN_TABS: [string, string, string][] = [
   ['border', 'frame', '枠'],
   ['logo', 'logo', 'ロゴ'],
   ['band', 'band', '帯'],
-  ['text', 'type', '文字'],
+  ['text', 'type', 'テキスト'],
   ['bg', 'bg', '背景'],
 ];
 const swatches = (cur: string, attr: string) =>
@@ -1733,10 +1733,10 @@ async function showFinish() {
     <span>×</span><label>高さ<input id="shh" type="number" inputmode="numeric" min="100" max="4000" value="${fin.size.h}"></label><span class="note">px</span></div>`;
   const posL: [LabelPos, string][] = [['auto', '自動'], ['top-left', '左上'], ['top-right', '右上'], ['bottom-left', '左下'], ['bottom-right', '右下']];
   const nowAfter = rounds[afterIdx]?.label || 'AFTER';
-  const labelPanel = `<div class="rowx"><span>BEFORE / AFTER の表記</span>${toggle('labOn', fin.labels)}</div>
+  const labelPanel = `<div class="rowx"><span>写真に入れる</span>${toggle('labOn', fin.labels)}</div>
     <div class="chips wrap">${F.LABEL_WORDS.map((w) => `<button class="chip ${fin.labelWord === w.id ? 'on' : ''}" data-lw="${w.id}">${esc(F.wordOf(w.id, 'BEFORE') + ' / ' + F.wordOf(w.id, nowAfter))}</button>`).join('')}</div>
-    <div class="chips"><button class="chip ${fin.label.shape !== 'pill' ? 'on' : ''}" data-lshape="text">文字だけ</button><button class="chip ${fin.label.shape === 'pill' ? 'on' : ''}" data-lshape="pill">ラベル（角丸の地）</button></div>
-    ${fin.label.shape === 'pill' ? `<div class="sublab">地の色</div>${swatches(fin.label.pillColor ?? '#111111', 'data-pillc')}` : ''}
+    <div class="chips"><button class="chip ${fin.label.shape !== 'pill' ? 'on' : ''}" data-lshape="text">文字だけ</button><button class="chip ${fin.label.shape === 'pill' ? 'on' : ''}" data-lshape="pill">文字の背景（角丸）</button></div>
+    ${fin.label.shape === 'pill' ? `<div class="sublab">文字の背景の色</div>${swatches(fin.label.pillColor ?? '#111111', 'data-pillc')}` : ''}
     <label class="slrow">${icon('text', 16)}<span>大きさ</span><input type="range" id="labSize" min="0.5" max="2" step="0.05" value="${fin.label.scale}"><small>${Math.round(fin.label.scale * 100)}%</small></label>
     ${swatches(fin.label.color, 'data-labc')}
     <div class="chips wrap">${posL.map(([v, t]) => `<button class="chip ${fin.label.position === v ? 'on' : ''}" data-labp="${v}">${t}</button>`).join('')}</div>
@@ -1764,13 +1764,13 @@ async function showFinish() {
   const tpos: [F.TextPos, string][] = [['top', '上'], ['bottom', '下'], ['tl', '左上'], ['tr', '右上'], ['bl', '左下'], ['br', '右下']];
   const textPanel = `${fin.texts
     .map(
-      (t, i) => `<div class="txt" data-ti="${i}"><div class="rowx"><input class="ti" value="${esc(t.text)}" placeholder="術式名・院名など" aria-label="文字"><button class="ib sm" data-tdel aria-label="この文字を消す">${icon('trash', 16)}</button></div>
+      (t, i) => `<div class="txt" data-ti="${i}"><div class="rowx"><input class="ti" value="${esc(t.text)}" placeholder="術式名・院名など" aria-label="テキスト"><button class="ib sm" data-tdel aria-label="このテキストを消す">${icon('trash', 16)}</button></div>
       ${textCands.length ? `<div class="chips wrap cand">${textCands.map((c, k) => `<button class="chip sm" data-tcand="${k}">${esc(c)}</button>`).join('')}</div>` : ''}
       <label class="slrow">${icon('type', 16)}<span>大きさ</span><input type="range" class="tsz" min="2" max="10" step="0.25" value="${t.size}"><small>${t.size}</small></label>
       ${swatches(t.color, 'data-tc')}
       <div class="chips wrap">${tpos.map(([v, l]) => `<button class="chip ${t.pos === v ? 'on' : ''}" data-tpos="${v}">${l}</button>`).join('')}</div></div>`,
     )
-    .join('')}<button class="chip" id="tadd" ${fin.texts.length >= 3 ? 'disabled' : ''}>${icon('plus', 16)}文字を追加</button>`;
+    .join('')}<button class="chip" id="tadd" ${fin.texts.length >= 3 ? 'disabled' : ''}>${icon('plus', 16)}テキストを追加</button>`;
   const trans = fin.bg === 'transparent';
   const lvl = fin.bg === 'photo' ? 0 : fin.bgLevel;
   const bgPanel = `<label class="slrow">${icon('bg', 16)}<span>背景の黒さ</span><input type="range" id="bgLv" min="0" max="100" step="1" value="${lvl}" ${trans ? 'disabled' : ''}><small>${lvl}</small></label>
@@ -2443,7 +2443,7 @@ function showProfiles(back: () => void = () => showTop()) {
       <button class="chip" id="cadd">${icon('plus', 14)}院を追加</button></div>`),
   );
   const words: [string, string][] = [['', 'テンプレートのまま'], ...F.LABEL_WORDS.map((w) => [w.id, w.label] as [string, string])];
-  const shapes: [string, string][] = [['', 'テンプレートのまま'], ['text', '文字だけ'], ['pill', 'ラベル（角丸）']];
+  const shapes: [string, string][] = [['', 'テンプレートのまま'], ['text', '文字だけ'], ['pill', '文字の背景（角丸）']];
   const lplaces: [string, string][] = [['', 'テンプレートのまま'], ['tr', '右上'], ['tl', '左上'], ['br', '右下'], ['bl', '左下'], ['bc', '下中央'], ['seam', 'ペアの境目']];
   const opt = (list: [string, string][], cur: string) => list.map(([v, t]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`).join('');
   const form = h(`<section class="card form prof">
@@ -2451,8 +2451,8 @@ function showProfiles(back: () => void = () => showTop()) {
       <label class="fld"><span>Instagram</span><input data-f="handle" value="${esc(cl.handle)}" placeholder="zetith_xxx" autocomplete="off"></label></div>
     <div class="two"><label class="fld"><span>フォルダ名の院の欄</span><input data-f="match" value="${esc(cl.match)}" placeholder="銀・池・新・心・福"><small class="note">患者を開くと、この院に切り替わります</small></label>
       <label class="fld"><span>症例写真フォルダ</span><input data-f="root" value="${esc(cl.root)}" placeholder="空なら自動で探す"><small class="note">Dropbox の場所（例: 症例写真）</small></label></div>
-    <div class="two"><label class="fld"><span>表記の言葉</span><select data-f="labelWord">${opt(words, cl.labelWord)}</select></label>
-      <label class="fld"><span>表記の形</span><select data-f="labelShape">${opt(shapes, cl.labelShape)}</select></label></div>
+    <div class="two"><label class="fld"><span>時期ラベルの言葉</span><select data-f="labelWord">${opt(words, cl.labelWord)}</select></label>
+      <label class="fld"><span>時期ラベルの形</span><select data-f="labelShape">${opt(shapes, cl.labelShape)}</select></label></div>
     <label class="fld"><span>ロゴの位置</span><select data-f="logoPlace">${opt(lplaces, cl.logoPlace)}</select></label>
     <label class="fld"><span>投稿の最後に付ける文の型</span><textarea data-f="format" rows="9">${esc(cl.format)}</textarea>
       <small class="note">${PF.PLACEHOLDERS.map(([k, t]) => `<code>${k}</code> ${t}`).join('　')}。中身が空の行と見出しは自動で消えます。</small></label>

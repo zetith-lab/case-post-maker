@@ -64,7 +64,7 @@ function draw() {
     <div class="two pull ${sheetOpen ? 'open' : ''}"><main class="main"><div class="hd"><span><h1>${esc(type.name)}</h1><small>${placeOf(type).where}。${placeOf(type).use}</small></span><small>${spec(type)}</small></div>${loadLine()}
       <div class="units ${us.length > 2 ? 'n6' : us.length === 2 ? 'n2' : 'n1'}">${us.map(unit).join('')}</div></main>
     <aside class="side"><button class="ic side-x" data-close aria-label="閉じる">${icon('close')}</button>${S.sel ? chosen() : common(us)}<div class="end">${S.sel ? '' : `
-      <button class="ln s" data-manual>${icon('layers', 18)}手動で続きを編集</button><button class="ln s" data-astype>${icon('star', 18)}この形を型にする</button>`}
+      <button class="ln s" data-manual>${icon('layers', 18)}カスタマイズで続きを編集</button><button class="ln s" data-astype>${icon('star', 18)}この形を型にする</button>`}
       <button class="go" data-export ${n ? '' : 'disabled'}>${n ? `${n} 枚を書き出す` : '書き出す写真がありません'}</button></div></aside>
     <div class="as-foot"><button class="sub" data-open>${icon('sliders', 18)}設定</button><button class="go" data-export ${n ? '' : 'disabled'}>${n ? `${n} 枚を書き出す` : '書き出す写真がありません'}</button></div></div>`);
   bindLoad(root);
@@ -82,8 +82,8 @@ function common(us: Page[][]): string {
       ${us.length === 1 && hints.size === 1 ? `<label class="opt"><span>向き</span><select data-angle>${ANGLES.map((a) => `<option value="${a}" ${a === l0.angleHint ? 'selected' : ''}>${ANGLE_LABEL[a]}</option>`).join('')}</select></label>` : ''}
       ${part ? `<label class="opt"><span>寄る部位</span><select data-part>${(Object.keys(PART_LABEL) as Part[]).map((k) => `<option value="${k}" ${k === part ? 'selected' : ''}>${PART_LABEL[k]}</option>`).join('')}</select></label>` : ''}
       ${rounds.length > 1 ? `<label class="opt"><span>術後の回</span><select data-after>${rounds.map(({ r, i }) => `<option value="${i}" ${i === S.o.after ? 'selected' : ''}>${esc(roundShort(r))}</option>`).join('')}</select></label>` : ''}
-      <div class="opt"><span>ラベル</span>${switchHtml('lb', all.some((l) => l.label), 'ラベル')}</div>
-      ${all.some((l) => l.label && l.role !== 'before') ? `<label class="opt"><span>経過の表記</span><input data-word value="${esc(textFor('after'))}" style="width:168px"></label>` : ''}
+      <div class="opt"><span>時期ラベル</span>${switchHtml('lb', all.some((l) => l.label), '時期ラベル')}</div>
+      ${all.some((l) => l.label && l.role !== 'before') ? `<label class="opt"><span>術後の時期ラベル</span><input data-word value="${esc(textFor('after'))}" style="width:168px"></label>` : ''}
       <div class="opt"><span>目元ぼかし</span>${switchHtml('bl', all.every((l) => l.blurEyes), '目元ぼかし')}</div>
       <div class="opt"><span>背景を黒く</span>${switchHtml('bg', all.every((l) => l.blackBg > 0), '背景を黒く')}</div></div>
       <small>写真を押すと、入れ替えの候補が出ます</small>`;
@@ -99,8 +99,8 @@ function chosen(): string {
       ${all.length ? `<small>同じ向きの写真が先です。押すとすぐ入れ替わります。長く押すと大きく見られます</small>
       <div class="cnd">${six.map((s) => `<button data-swap="${s.id}" class="${s.id === l.shotId ? 'on' : ''}" aria-label="${shotLabel(s)}の写真にする">${put(thumbOf(s, 240, 320))}<span>${shotLabel(s).replace(/（.*/, '')}</span></button>`).join('')}</div>
       <button class="ln s" data-all>${icon('grid', 18)}<span>${esc(side(l))}の ${num(all.length)} 枚すべてから選ぶ</span></button>` : `<small class="warn">${esc(side(l))}の写真がありません</small>`}<div class="hr"></div>
-      <div><div class="opt"><span>この写真のラベル</span>${switchHtml('lb1', !!l.label, 'この写真のラベル')}</div>
-      ${l.label && l.label.style !== 'band' ? `<label class="opt"><span>ラベルの位置</span><select data-pos>${POS.map(([k, t]) => `<option value="${k}" ${k === l.label!.pos ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}</div>
+      <div><div class="opt"><span>この写真の時期ラベル</span>${switchHtml('lb1', !!l.label, 'この写真の時期ラベル')}</div>
+      ${l.label && l.label.style !== 'band' ? `<label class="opt"><span>時期ラベルの位置</span><select data-pos>${POS.map(([k, t]) => `<option value="${k}" ${k === l.label!.pos ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}</div>
       ${l.shotId ? `<button class="sub" data-edit="${l.id}">${icon('sliders', 18)}位置・ぼかし・色を調整</button>` : ''}`;
 }
 

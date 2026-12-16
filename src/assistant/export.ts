@@ -153,7 +153,7 @@ function draw() {
       : `<button class="go" data-run ${fs.length ? '' : 'disabled'}>${icon('share', 18)}${fs.length} 枚を書き出す</button>`;
   const root = view('as-export', () => `${bar('export', 'photos')}<div class="two"><main class="main"><div class="hd"><h1>${esc(t.name)} ${num(fs.length)} 枚</h1><small>JPEG・${num(`${t.w}×${t.h}`)}${clinicName() ? `・${esc(clinicName())}` : ''}</small></div>
       <div class="files ${fs.length < 3 ? 'big' : ''}">${fs.map(({ p, name }) => `<div>${pic(S.doc!, p, 400)}<small class="num">${esc(name)}.jpg</small></div>`).join('')}</div>
-      ${r && !busy ? `<div class="hr"></div><div class="ch"><button data-go="types">${icon('grid', 18)}同じ写真でほかの型も作る</button><button data-manual>${icon('layers', 18)}手動で続きを編集</button><button data-go="top">TOP へ</button></div>` : ''}</main>
+      ${r && !busy ? `<div class="hr"></div><div class="ch"><button data-go="types">${icon('grid', 18)}同じ写真でほかの型も作る</button><button data-manual>${icon('layers', 18)}カスタマイズで続きを編集</button><button data-go="top">TOP へ</button></div>` : ''}</main>
     <aside class="side"><div class="sent">${main}${save()}</div>
       <div><h3 style="padding-bottom:8px">Canva に貼る文字</h3>${copyHtml()}</div></aside></div>`);
   const at = root.querySelector('[data-ring]');

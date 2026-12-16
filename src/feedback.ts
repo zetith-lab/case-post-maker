@@ -40,7 +40,7 @@ const SCREEN_LABEL: Record<string, string> = {
   'as-export': 'アシスタント：書き出し',
   'as-edittype': 'アシスタント：型を作る・直す',
   'as-manage': 'アシスタント：型の並べ替え・隠す',
-  manual: '手動',
+  manual: 'カスタマイズ',
 };
 const NAME_KEY = 'aligne-feedback-name-v1';
 const QUEUE_KEY = 'aligne-feedback-queue-v1';

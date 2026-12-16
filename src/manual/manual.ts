@@ -63,7 +63,7 @@ export function openManual(opts: ManualOptions): void {
   const el = h(`<div class="mn">
     <header class="mn-top">
       <button class="mn-txt" data-do="exit">${ic('back', 20)}戻る</button>
-      <div class="mn-title">手動で作る<small></small></div>
+      <div class="mn-title">カスタマイズ<small></small></div>
       <div class="mn-tools">
         <button class="mn-ib" data-do="undo" aria-label="取り消す" title="取り消す（⌘Z）">${ic('undo')}</button>
         <button class="mn-ib" data-do="redo" aria-label="やり直す" title="やり直す（⇧⌘Z）">${ic('redo')}</button>
@@ -74,7 +74,7 @@ export function openManual(opts: ManualOptions): void {
       <button class="mn-ok" data-do="export">${ic('share', 18)}書き出し</button>
     </header>
     <nav class="mn-rail" aria-label="追加">
-      ${[['photo', 'photos', '写真'], ['text', 'text', '文字'], ['shape', 'shapes', '図形'], ['image', 'plus', '画像'], ['logo', 'logo', 'ロゴ'], ['tpl', 'layers', 'テンプレ']]
+      ${[['photo', 'photos', '写真'], ['text', 'text', 'テキスト'], ['shape', 'shapes', '図形'], ['image', 'plus', '画像'], ['logo', 'logo', 'ロゴ'], ['tpl', 'layers', 'テンプレ']]
         .map(([k, i, t]) => `<button data-add="${k}" aria-label="${k === 'tpl' ? 'マイテンプレート' : `${t}を追加`}">${ic(i, 24)}<span>${t}</span></button>`).join('')}
     </nav>
     <main class="mn-main"></main>
@@ -262,7 +262,7 @@ export function openManual(opts: ManualOptions): void {
       go: addPhotos,
     },
     text: {
-      title: '文字',
+      title: 'テキスト',
       items: [['title', '<b class="t1">見出し</b>'], ['body', '<b>本文</b>'], ['list', '<b>✓ の一覧</b>'], ['band', '<b class="t2">帯つき見出し</b>'], ['tate', '<b>縦書き</b>']],
       go: addText,
     },
@@ -309,7 +309,7 @@ export function openManual(opts: ManualOptions): void {
   const templates = () => {
     const s = sheet(el, 'マイテンプレート', `<div class="mn-tpls"></div>
       <div class="mn-save"><label class="m-float"><input type="text" value="${esc(ed.doc.name || '')}" placeholder=" "><span>テンプレートの名前</span></label><button class="mn-btn pri" data-save>今の作品を保存</button></div>
-      <p class="mn-note">${ic('lock', 14)}この端末に保存します。症例写真・明るさ・色味は入りません（配置・文字・図形だけ）。</p>`);
+      <p class="mn-note">${ic('lock', 14)}この端末に保存します。症例写真・明るさ・色味は入りません（配置・テキスト・図形だけ）。</p>`);
     const box = s.el.querySelector<HTMLElement>('.mn-tpls')!;
     const list = () => {
       const T = listTemplates();
