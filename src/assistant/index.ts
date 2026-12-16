@@ -2,7 +2,7 @@
 import './assistant.css';
 import { startManual } from './manual-bridge';
 import { S, saveWork, reset, setHost, useRoot, whenChanged, entry, type Host, type Round } from './state';
-import { showTop } from './top';
+import { clearQuery, showTop } from './top';
 import { openTypes } from './types';
 
 export { showTop, S as state };
@@ -26,7 +26,10 @@ export function init(h: Host) {
 }
 export const mode = () => entry.mode;
 /** ① で患者を読み込む前に、② の写真を手放す */
-export const release = () => reset(null, []);
+export function release() {
+  clearQuery();
+  reset(null, []);
+}
 
 /** 端末の写真から作る：選び終わったあとの行き先（② は型、③ は手動） */
 export const LOCAL_NEXT = { moriya: '目的を選ぶ', assistant: '型を選ぶ', manual: '手動で組む' } as const;

@@ -7,7 +7,7 @@ import { giveFiles } from './files';
 import { startManual } from './manual-bridge';
 import { bar, bindLoad, esc, loadLine, num, on, overlay, stepLoad, view } from './parts';
 import { openPhotos } from './photos';
-import { showTop } from './top';
+import { clearQuery, showTop } from './top';
 import { keepMade, openTypes, refreshTypes } from './types';
 import { applyWork, clinicName, dropWork, hasPhotos, host, loading, loadSessions, loadTypes, loadWork, reset, retry, roundWord, S, setEntry, useRoot } from './state';
 
@@ -114,6 +114,7 @@ const next = (p: dbx.Patient) => {
 
 /** 押すとすぐ型の画面へ進み、読み込みは裏で続ける */
 async function load(p: dbx.Patient, sel: dbx.Session[]) {
+  clearQuery();
   const job = loadSessions(p, sel, stepLoad);
   host.pushRecent(p);
   void MS.loadMaster();
@@ -150,6 +151,7 @@ async function resumeWork(p: dbx.Patient) {
   if (!w || !sel?.every((s): s is dbx.Session => !!s)) return;
   if (w.clinicId) setEntry({ clinicId: w.clinicId });
   cur!.on = new Set(sel.map((s) => cur!.list.indexOf(s)));
+  clearQuery();
   const job = loadSessions(p, sel, stepLoad);
   host.pushRecent(p);
   void MS.loadMaster();
