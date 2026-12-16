@@ -1,5 +1,5 @@
 /** 真ん中のキャンバス: 描く・押して選ぶ・動かす・大きさ・回転・目安線・拡大縮小・その場で文字を打つ */
-import type { Layer, Page, RenderCtx, TextLayer } from '../doc/types';
+import type { Doc, Layer, Page, RenderCtx, TextLayer } from '../doc/types';
 import { renderPage } from './deps';
 import { esc, ic } from './dom';
 import { aabb, clamp, fitText, hit, isLine, mapLayers, moveBy, normDeg, rot, rotateAbout, scaleAbout, setEdge, union } from './ops';
@@ -12,7 +12,10 @@ type Edge = 'l' | 'r' | 't' | 'b';
 interface Gesture {
   /** 動かす前のページ。途中の値は必ずここから計算する */
   base: Page;
+  doc: Doc;
   ids: Set<string>;
+  /** 一緒に描き直すもの（ペアの相手の枠も変わるとき） */
+  draw?: Set<string>;
   sx: number; sy: number; cx: number; cy: number;
   /** まだ動かしたとみなさない間は false（押しただけ） */
   on: boolean;
@@ -105,7 +108,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     // 前後ペアの相手は、動かしている間に分けた残りや別のページにいるので、元のページごと渡す
     const pages = [p0, ...ed.doc.pages.filter((q) => q !== p0)];
     // 動かしている間は、動かさないものを描きためて使い回す（写真が多くても重くならない）
-    const ids = gest?.on && !gest.free ? gest.ids : null;
+    const ids = gest?.on && !gest.free ? (gest.draw ?? gest.ids) : null;
     if (ids && cache?.key !== key) {
       const idx = p.layers.flatMap((l, i) => (ids.has(l.id) ? [i] : []));
       const a = idx[0], b = idx[idx.length - 1];
@@ -208,12 +211,12 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
   };
   const begin = (e: PointerEvent, ids: Set<string>, move: Gesture['move'], more: Partial<Gesture> = {}) => {
     const [x, y] = at(e);
-    gest = { base: ed.page, ids, sx: x, sy: y, cx: e.clientX, cy: e.clientY, on: false, slop: e.pointerType === 'mouse' ? 3 : 7, move, ...more };
+    gest = { base: ed.page, doc: ed.doc, ids, sx: x, sy: y, cx: e.clientX, cy: e.clientY, on: false, slop: e.pointerType === 'mouse' ? 3 : 7, move, ...more };
   };
   const free = () => new Set(ed.selected.filter((l) => !l.locked).map((l) => l.id));
   const put = (f: (l: Layer) => Layer) => {
     const g = gest!;
-    ed.edit(() => mapLayers(g.base, g.ids, f), true);
+    ed.put(g.doc, g.ids, f, true);
   };
 
   const startMove = (e: PointerEvent, tap?: () => void) => {
@@ -240,6 +243,8 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     if (!L.length) return;
     const one = L.length === 1 && ed.sel.size === 1 ? L[0] : null;
     const deg = one?.rot ?? 0;
+    const pairs = new Set(L.flatMap((l) => (l.kind === 'photo' && l.pairId ? [l.pairId] : [])));
+    const draw = ed.link && pairs.size ? new Set([...ids, ...ed.page.layers.filter((l) => l.kind === 'photo' && l.pairId && pairs.has(l.pairId)).map((l) => l.id)]) : undefined;
     const b: Box = one ?? union(ed.selected.map(aabb));
     const mx = b.x + b.w / 2, my = b.y + b.h / 2;
     if (k === 'rot') {
@@ -267,7 +272,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
         const s = Math.max(min, (px * 2 * vx + py * 2 * vy) / len2);
         badge = one?.kind === 'text' ? `文字 ${Math.round(one.size * s)}` : `${Math.round(b.w * s)} × ${Math.round(b.h * s)}`;
         put((l) => scaleAbout(l, s, ax, ay));
-      });
+      }, { draw });
     } else if (one) {
       const edge = k as Edge;
       const hz = edge === 'l' || edge === 'r';
@@ -290,7 +295,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
         });
         const n = ed.layer(one.id)!;
         badge = `${Math.round(n.w)} × ${Math.round(n.h)}`;
-      });
+      }, { draw });
     }
   };
 
@@ -301,7 +306,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       const l = base.layers.find((q) => q.id === id);
       if (l?.kind !== 'photo') return;
       const [dx, dy] = rot(x - gest!.sx, y - gest!.sy, -l.rot);
-      ed.doc = { ...ed.doc, pages: ed.doc.pages.map((p, i) => (i === ed.pi ? base : p)) };
+      ed.doc = gest!.doc;
       ed.editPhoto([id], (q) => ({ ...q, adjust: { ...q.adjust, dx: l.adjust.dx + dx / l.w, dy: l.adjust.dy + dy / l.h } }), true);
       badge = '';
     });
@@ -315,7 +320,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     marquee = null;
     cache = null;
     if (!g) return;
-    if (cancel && g.on && !g.free) ed.edit(() => g.base, true);
+    if (cancel && g.on && !g.free) ed.setDoc(g.doc, true);
     else if (g.on && !g.free) ed.commit();
     else if (!g.on && !cancel) g.tap?.();
     paint();

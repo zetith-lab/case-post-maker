@@ -9,6 +9,7 @@ import { aabb, fitText, group, isLight, isLine, mapLayers, moveBy, normDeg, reor
 import type { Order } from './ops';
 import type { Ed } from './state';
 import { newLayer } from './deps';
+import { switchHtml } from '../ui/motion';
 
 /** ロゴの色は types.ts にまだ無いが、描画側（src/doc/render.ts）は color があれば使う */
 export type LogoLayerEx = LogoLayer & { color?: string };
@@ -79,7 +80,7 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       .map(([x, t, tip]) => `<button class="${x === v ? 'on' : ''}" aria-pressed="${x === v}" data-set="${f}" data-v='${esc(JSON.stringify(x))}' ${tip ? `aria-label="${tip}" title="${tip}"` : ''}>${t}</button>`)
       .join('')}</div></div>`;
   const tgl = (label: string, key: string, on: boolean, note = '') =>
-    `<label class="mn-tgl"><input type="checkbox" data-t="${key}" ${on ? 'checked' : ''}><i></i><span>${label}${note ? `<small>${note}</small>` : ''}</span></label>`;
+    `<label class="mn-tgl"><span>${label}${note ? `<small>${note}</small>` : ''}</span>${switchHtml(`mn-t-${key}`, on, label).replace('<button', `<button data-t="${key}"`)}</label>`;
   const act = (a: string, icon: string, label: string, text = '', off = false) =>
     `<button class="${text ? 'mn-chip' : 'mn-ib sm'}" data-a="${a}" aria-label="${label}" title="${label}" ${off ? 'disabled' : ''}>${icon ? ic(icon, 18) : ''}${text}</button>`;
 
@@ -141,7 +142,7 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       sec('photo', '写真', `
       ${n === 1 ? `<div class="mn-shot"><span class="mn-th" data-thumb="${esc(l.shotId ?? '')}"></span><div><b>${l.shotId ? esc(shot?.label ?? '写真') : 'まだ写真がありません'}</b>
         <div class="mn-chips">${act('shot', 'swap', '写真を選ぶ', l.shotId ? '入れ替え' : '写真を選ぶ')}</div></div></div>` : ''}
-      ${pair ? tgl('前後を一緒に直す', 'link', ed.link, '片方を直すと、もう片方も同じように変わります') : ''}
+      ${pair ? tgl('前後を一緒に直す', 'link', ed.link, '大きさ・位置・ぼかしなど。明るさ・色味は、切っていてもいつも同じ値です') : ''}
       ${n === 1 && l.shotId ? `<div class="mn-chips">${act('crop', 'move', '枠の中で写真を動かす', '枠の中で動かす')}${act('auto', 'wand', '手で動かした分を外して、自動の位置に戻す', '自動の位置に戻す')}</div>` : ''}
       ${slider('大きさ', 'adjust.zoom', l.adjust.zoom, 30, 400, 1, 100, '%')}
       ${slider('傾き', 'adjust.rot', l.adjust.rot, -20, 20, 0.1, 1, '°')}
@@ -193,6 +194,8 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
   let structure = '';
   let down = false;
   let timer = 0;
+  /** 作り直すまで待つ時間。スイッチのつまみが動き終わるまでは作り直さない */
+  let rest = 60;
   const build = () => {
     clearTimeout(timer);
     const S = ed.selected;
@@ -220,7 +223,7 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
   /** 押している途中で作り直すとボタンが消えてしまうので、離してから作り直す */
   const buildSoon = () => {
     clearTimeout(timer);
-    timer = window.setTimeout(() => (down ? buildSoon() : build()), 60);
+    timer = window.setTimeout(() => ((rest = 60), down ? buildSoon() : build()), rest);
   };
   const obj = () => ({ ...(ed.selected[0] ?? {}), page: ed.page, doc: ed.doc });
   /** 途中の変更は、欄を作り直さずに値だけ合わせる */
@@ -331,7 +334,6 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
   });
   el.addEventListener('change', (e) => {
     const i = e.target as HTMLInputElement;
-    if (i.dataset.t) return toggle(i.dataset.t, i.checked);
     const f = i.dataset.f;
     if (!f) return;
     const v = valueOf(i);
@@ -411,6 +413,12 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     const b = (e.target as Element).closest<HTMLElement>('button');
     if (!b) return;
     const d = b.dataset;
+    if (d.t) {
+      const on = b.getAttribute('aria-checked') !== 'true';
+      b.setAttribute('aria-checked', String(on));
+      rest = 220;
+      return toggle(d.t, on);
+    }
     if (d.set) return apply(d.set, JSON.parse(d.v!), false);
     if (d.size) {
       const [w, h] = d.size.split('x').map(Number);

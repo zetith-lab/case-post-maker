@@ -7,8 +7,9 @@
 import './manual.css';
 import type { Doc, Layer, Page, PhotoLayer, RenderCtx, TextLayer } from '../doc/types';
 import { FONTS, LOGO_SHAPES } from '../finish';
-import { newDoc, newLayer, newPage, renderPage } from './deps';
-import { toast } from '../ui/motion';
+import { missingSources } from '../doc/export';
+import { clearRenderCache, newLayer, newPage, renderPage } from './deps';
+import { pop as popIn, ripple, sendButton, shake, toast } from '../ui/motion';
 import { ask, esc, h, ic, sheet } from './dom';
 import { addImage, manualCtx, onImageReady, prepareImages } from './images';
 import { makeLayers } from './layers';
@@ -18,27 +19,40 @@ import type { LogoLayerEx } from './panel';
 import { makeStage } from './stage';
 import { Ed } from './state';
 import type { ShotChoice } from './state';
+import { photoLabel, startDoc } from './start';
+import type { ManualStart } from './start';
 import { listTemplates, removeTemplate, saveTemplate } from './templates';
 
 export { manualCtx, prepareImages };
 export type { ShotChoice };
 export interface ManualOptions {
-  /** 続きから直す作品。無ければ白紙（1080×1350）から */
-  doc?: Doc;
+  /** この中身を ③ の画面に置きかえる（今のアプリの #app） */
+  root: HTMLElement;
+  /** どこから始めるか。省くと白紙（1080×1350） */
+  start?: ManualStart;
+  /** 写真の出どころ。start と shots に出てくる shotId をすべて返せること（複数の患者でもよい） */
   ctx: RenderCtx;
   /** 選べる写真（術前・術後など） */
   shots?: ShotChoice[];
   /** 「戻る」。直した作品を渡す */
   onExit(doc: Doc): void;
-  /** 「書き出し」。明るさ・色味を使っていれば、この前に一度だけ注意を出し doc.toneWarned を立てる */
-  onExport(doc: Doc): void;
+  /**
+   * 「書き出し」。終わったら解決する Promise を返す（ボタンが「保存しました ✓」になる）。
+   * 失敗は reject（message をそのまま知らせる）。使う人がやめたときは AbortError で reject（何も知らせない）。
+   * 明るさ・色味を使っていれば、この前に一度だけ注意を出し doc.toneWarned を立てる。画像は読み込み済み
+   */
+  onExport(doc: Doc): Promise<void>;
 }
 
 const SIDE_KEY = 'aligne-manual-ui-v1';
 
-export function openManual(root: HTMLElement, opts: ManualOptions): void {
+/** 設定を下から出す幅（manual.css の @media と同じ） */
+const NARROW = '(max-width: 820px)';
+
+export function openManual(opts: ManualOptions): void {
   const ctx = manualCtx(opts.ctx);
-  const ed = new Ed(opts.doc?.pages.length ? opts.doc : newDoc(newPage(1080, 1350)), ctx, opts.shots ?? []);
+  const first = startDoc(opts.start);
+  const ed = new Ed(first.doc, ctx, opts.shots ?? []);
   const ui: { side: boolean; layers: boolean } = { side: true, layers: true };
   try {
     Object.assign(ui, JSON.parse(localStorage.getItem(SIDE_KEY) ?? '{}'));
@@ -64,12 +78,14 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
         .map(([k, i, t]) => `<button data-add="${k}" aria-label="${k === 'tpl' ? 'マイテンプレート' : `${t}を追加`}">${ic(i, 24)}<span>${t}</span></button>`).join('')}
     </nav>
     <main class="mn-main"></main>
-    <aside class="mn-side"><div class="mn-panel"></div>
+    <aside class="mn-side">
+      <div class="mn-sh"><i></i><div class="mn-seg" role="group" aria-label="下に出すもの"><button data-do="tabSet" aria-pressed="true">設定</button><button data-do="tabLay" aria-pressed="false">レイヤー</button></div><button class="mn-shx" data-do="shut">閉じる</button></div>
+      <div class="mn-panel"></div>
       <section class="mn-layers"><button class="mn-lh" data-do="layers" aria-expanded="true">${ic('layers', 17)}<b>レイヤー</b><small></small>${ic('chev', 14)}</button><div class="mn-ll"></div></section></aside>
     <footer class="mn-pages" aria-label="ページ"></footer>
     <input type="file" accept="image/*" multiple hidden>
   </div>`);
-  root.replaceChildren(el);
+  opts.root.replaceChildren(el);
   const $ = <T extends HTMLElement = HTMLElement>(s: string) => el.querySelector(s) as T;
 
   const stage = makeStage(ed, ctx, {
@@ -132,9 +148,8 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
   const addPhotos = (k: string) => {
     const { w: W, h: H } = ed.page;
     const gap = Math.round(short() * 0.01);
-    const label = (t: string): PhotoLayer['label'] => ({ text: t, style: 'corner', pos: 'bl', size: 3.4, color: '#ffffff', bandColor: '#111111' });
     const slot = (x: number, y: number, w: number, hh: number, role: PhotoLayer['role'], pairId?: string): Layer =>
-      newLayer('photo', { x, y, w, h: hh, role, pairId, label: role === 'single' ? null : label(role === 'before' ? 'BEFORE' : 'AFTER') } as never);
+      newLayer('photo', { x, y, w, h: hh, role, pairId, label: role === 'single' ? null : photoLabel(role === 'before' ? 'BEFORE' : 'AFTER') } as never);
     const pid = () => Math.random().toString(36).slice(2, 10);
     let L: Layer[];
     if (k === 'one') {
@@ -170,7 +185,17 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
     ed.shots.forEach((q) => {
       const b = h(`<button class="mn-pick ${q.id === l.shotId ? 'on' : ''}"><span></span><small>${esc(q.label)}</small></button>`);
       b.firstElementChild!.append(copyThumb(q.thumb));
-      b.onclick = () => {
+      ripple(b);
+      b.onclick = async () => {
+        if (s.el.dataset.done) return;
+        s.el.dataset.done = '1'; // 続けて押しても 1 回だけ
+        g?.querySelector('.on')?.classList.remove('on');
+        b.classList.add('on');
+        const ok = h(`<i class="mn-ck">${ic('check', 18)}</i>`);
+        b.append(ok);
+        popIn(ok);
+        await new Promise((r) => setTimeout(r, 220));
+        if (!s.el.isConnected) return;
         s.remove();
         // 別の写真になるので、手で動かした分は外す
         ed.edit((p) => mapLayers(p, new Set([l.id]), (x) => ({ ...(x as PhotoLayer), shotId: q.id, adjust: { zoom: 1, dx: 0, dy: 0, rot: 0 } })));
@@ -283,17 +308,20 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
   /* ---------- マイテンプレート ---------- */
   const templates = () => {
     const s = sheet(el, 'マイテンプレート', `<div class="mn-tpls"></div>
-      <div class="mn-save"><input type="text" value="${esc(ed.doc.name || '')}" placeholder="テンプレートの名前" aria-label="テンプレートの名前"><button class="mn-btn pri" data-save>今の作品を保存</button></div>
+      <div class="mn-save"><label class="m-float"><input type="text" value="${esc(ed.doc.name || '')}" placeholder=" "><span>テンプレートの名前</span></label><button class="mn-btn pri" data-save>今の作品を保存</button></div>
       <p class="mn-note">${ic('lock', 14)}この端末に保存します。症例写真・明るさ・色味は入りません（配置・文字・図形だけ）。</p>`);
     const box = s.el.querySelector<HTMLElement>('.mn-tpls')!;
     const list = () => {
       const T = listTemplates();
       box.replaceChildren(...(T.length ? [] : [h('<p class="mn-p">まだありません。今の作品の配置を、次からの型として保存できます。</p>')]));
       T.forEach((t) => {
-        const r = h(`<div class="mn-tpl"><span class="mn-th"></span><div><b>${esc(t.name)}</b><small>${t.doc.pages.length} ページ・${t.doc.pages[0].w}×${t.doc.pages[0].h}</small>
+        const r = h(`<div class="mn-tpl"><span class="mn-th m-skel"></span><div><b>${esc(t.name)}</b><small>${t.doc.pages.length} ページ・${t.doc.pages[0].w}×${t.doc.pages[0].h}</small>
           <div class="mn-chips"><button class="mn-chip" data-x="use">これで作る</button><button class="mn-chip" data-x="add">ページに足す</button><button class="mn-ib sm" data-x="del" aria-label="「${esc(t.name)}」を削除">${ic('trash', 18)}</button></div></div></div>`);
         const p0 = t.doc.pages[0];
-        void prepareImages(t.doc).then(() => r.firstElementChild!.append(renderPage(p0, ctx, { scale: 160 / Math.max(p0.w, p0.h), pages: t.doc.pages })));
+        void prepareImages(t.doc).then(() => {
+          r.firstElementChild!.classList.remove('m-skel');
+          r.firstElementChild!.append(renderPage(p0, ctx, { scale: 160 / Math.max(p0.w, p0.h), pages: t.doc.pages }));
+        });
         r.onclick = async (e) => {
           const x = (e.target as Element).closest<HTMLElement>('[data-x]')?.dataset.x;
           if (!x) return;
@@ -323,12 +351,19 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
       });
     };
     list();
-    s.el.querySelector<HTMLButtonElement>('[data-save]')!.onclick = () => {
+    const save = s.el.querySelector<HTMLButtonElement>('[data-save]')!;
+    save.onclick = () => {
       const i = s.el.querySelector<HTMLInputElement>('.mn-save input')!;
-      const name = i.value.trim() || `テンプレート ${listTemplates().length + 1}`;
-      if (!saveTemplate(name, ed.doc)) return toast('保存できませんでした。使わないテンプレートを削除してから、もう一度お試しください');
-      list();
-      toast(`「${name}」を保存しました`);
+      const name = i.value.trim();
+      if (!name) {
+        shake(i);
+        i.focus();
+        return toast('テンプレートの名前を入れてください');
+      }
+      void sendButton(save, async () => {
+        if (!saveTemplate(name, ed.doc)) throw new Error('full');
+        list();
+      }).catch(() => toast('保存できませんでした。使わないテンプレートを削除してから、もう一度お試しください', { error: true, ms: 5000 }));
     };
   };
 
@@ -409,10 +444,18 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
 
   /* ---------- 上のバー ---------- */
   const out = (): Doc => ({ ...ed.doc, updatedAt: new Date().toISOString() });
+  const narrow = window.matchMedia(NARROW);
+  /** iPad 縦・細い窓: 設定とレイヤーは、選んだときだけ下から出す */
+  const low = { open: false, layers: false };
   const layoutUi = () => {
+    const open = narrow.matches && low.open;
+    el.classList.toggle('open', open);
+    $('.mn-side').classList.toggle('lay', low.layers);
+    $('[data-do="tabSet"]').setAttribute('aria-pressed', String(!low.layers));
+    $('[data-do="tabLay"]').setAttribute('aria-pressed', String(low.layers));
     el.classList.toggle('noside', !ui.side);
     el.classList.toggle('nolayers', !ui.layers);
-    $('[data-do="side"]').setAttribute('aria-pressed', String(ui.side));
+    $('[data-do="side"]').setAttribute('aria-pressed', String(narrow.matches ? open : ui.side));
     $('[data-do="layers"]').setAttribute('aria-expanded', String(ui.layers));
     try {
       localStorage.setItem(SIDE_KEY, JSON.stringify(ui));
@@ -420,6 +463,39 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
       /* 覚えられなくても動く */
     }
   };
+  const setLow = (open: boolean, layers = low.layers) => {
+    Object.assign(low, { open, layers: open && layers });
+    layoutUi();
+  };
+  narrow.addEventListener('change', layoutUi);
+  // 押した途中で絵の大きさが変わると、動かしているものがずれる。2 回押しの 2 回目も外れる。指を離して少し待ってから出す
+  let held = false;
+  let lowTimer = 0;
+  const hold = () => (held = true);
+  const unhold = () => (held = false);
+  stage.el.addEventListener('pointerdown', hold, true);
+  window.addEventListener('pointerup', unhold);
+  window.addEventListener('pointercancel', unhold);
+  const lowSoon = () => {
+    clearTimeout(lowTimer);
+    lowTimer = window.setTimeout(() => (held ? lowSoon() : setLow(ed.sel.size > 0 && !ed.editing)), 320);
+  };
+  $('.mn-side').addEventListener('click', (e) => {
+    if (!(e.target as Element).closest('[data-bg]')) return;
+    // レイヤーの一覧で「背景」を押したら、閉じずにページの設定を見せる
+    clearTimeout(lowTimer);
+    setLow(true, false);
+  });
+  const head = $('.mn-sh');
+  let grab = -1;
+  head.addEventListener('pointerdown', (e) => (grab = e.clientY));
+  head.addEventListener('pointermove', (e) => {
+    if (grab < 0 || e.clientY - grab < 36) return;
+    grab = -1;
+    setLow(false);
+  });
+  for (const t of ['pointerup', 'pointercancel']) head.addEventListener(t, () => (grab = -1));
+
   const run: Record<string, () => void> = {
     undo: () => ed.undo(),
     redo: () => ed.redo(),
@@ -430,7 +506,15 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
       ed.multi = !ed.multi;
       ed.emit('view');
     },
-    side: () => ((ui.side = !ui.side), layoutUi()),
+    side: () => {
+      clearTimeout(lowTimer);
+      if (narrow.matches) return setLow(!low.open, false);
+      ui.side = !ui.side;
+      layoutUi();
+    },
+    tabSet: () => setLow(true, false),
+    tabLay: () => setLow(true, true),
+    shut: () => setLow(false),
     layers: () => ((ui.layers = !ui.layers), layoutUi()),
     exit: () => {
       ed.commit();
@@ -439,9 +523,14 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
     },
     export: () => void doExport(),
   };
+  const exportBtn = $<HTMLButtonElement>('[data-do="export"]');
   const doExport = async () => {
+    if (exportBtn.disabled) return;
     ed.commit();
-    if (!ed.doc.pages.some((p) => p.layers.some((l) => !l.hidden))) return toast('まだ何も置いていません');
+    if (!ed.doc.pages.some((p) => p.layers.some((l) => !l.hidden))) {
+      shake(exportBtn);
+      return toast('まだ何も置いていません。左の「追加」から置けます');
+    }
     if (ed.needsWarning) {
       const ok = await ask(el, {
         title: '写真の明るさ・色味を変えています',
@@ -452,7 +541,16 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
       if (!ok) return;
     }
     await prepareImages(ed.doc);
-    opts.onExport(out());
+    // 読めていないものは、書き出すと黙って抜けてしまう
+    const lost = missingSources(ed.doc, ctx);
+    const n = lost.photos.length + lost.images.length + lost.logos.length;
+    if (n && !(await ask(el, { title: `読み込めていないものが ${n} 個あります`, text: 'このまま書き出すと、その写真や画像は抜けます。', ok: 'このまま書き出す', cancel: '戻って直す' }))) return;
+    try {
+      await sendButton(exportBtn, () => opts.onExport(out()));
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError') exportBtn.classList.remove('m-shake', 'm-invalid');
+      else toast((e as Error)?.message || '書き出せませんでした。もう一度お試しください', { error: true, ms: 5000 });
+    }
   };
   el.addEventListener('click', (e) => {
     const b = (e.target as Element).closest<HTMLElement>('[data-do]');
@@ -465,7 +563,7 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
   const key = (e: KeyboardEvent) => {
     if (!el.isConnected) return destroy();
     const t = e.target as HTMLElement;
-    const typing = t.matches?.('textarea, select, input:not([type="range"]):not([type="checkbox"]):not([type="color"])');
+    const typing = t.matches?.('textarea, select, input:not([type="range"]):not([type="color"])');
     if (e.isComposing || el.querySelector('.mn-over')) {
       if (e.key === 'Escape' && !e.isComposing) (el.querySelector('.mn-over [data-close]') as HTMLElement | null)?.click();
       return;
@@ -513,6 +611,8 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
 
   /* ---------- まとめて更新 ---------- */
   let ptimer = 0;
+  const pickKey = () => `${ed.pi}/${ed.editing ?? ''}/${[...ed.sel].join()}`;
+  let picked = pickKey();
   const bar = () => {
     $<HTMLButtonElement>('[data-do="undo"]').disabled = !ed.canUndo;
     $<HTMLButtonElement>('[data-do="redo"]').disabled = !ed.canRedo;
@@ -523,6 +623,13 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
   ed.on((c) => {
     if (c === 'live') return void ($<HTMLButtonElement>('[data-do="undo"]').disabled = !ed.canUndo);
     bar();
+    const k = pickKey();
+    if (k !== picked) {
+      picked = k;
+      // 打っている間は、キーボードと重ならないようにすぐ閉じる
+      if (ed.editing) setLow(false);
+      lowSoon();
+    }
     if (c === 'sel') pagesNow();
     if (c === 'commit') {
       clearTimeout(ptimer);
@@ -551,8 +658,13 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
     if (dead) return;
     dead = true;
     window.removeEventListener('keydown', key);
+    window.removeEventListener('pointerup', unhold);
+    window.removeEventListener('pointercancel', unhold);
+    narrow.removeEventListener('change', layoutUi);
     clearTimeout(ptimer);
+    clearTimeout(lowTimer);
     offReady();
+    clearRenderCache(); // 患者の写真を覚えたままにしない
     panel.destroy();
     stage.destroy();
   }
@@ -560,4 +672,5 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
   bar();
   pagesNow();
   stage.fit();
+  if (first.pick) templates();
 }

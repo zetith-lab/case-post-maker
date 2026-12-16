@@ -22,12 +22,12 @@ export const mapLayers = (p: Page, ids: Set<string>, f: (l: Layer) => Layer): Pa
 export function freshIds(layers: Layer[]): Layer[] {
   const m = new Map<string, string>();
   const re = (k: string) => m.get(k) ?? (m.set(k, uid()), m.get(k)!);
-  const count = (k: string) => layers.filter((l) => l.kind === 'photo' && l.pairId === k).length;
+  const roles = (k: string) => new Set(layers.flatMap((l) => (l.kind === 'photo' && l.pairId === k ? [l.role] : []))).size;
   return layers.map((l) => {
     const n = { ...structuredClone(l), id: uid() };
     if (n.groupId) n.groupId = re('g' + n.groupId);
-    // 片方だけ複製したときは、元のペアに混ざらないようにペアを外す
-    if (n.kind === 'photo' && n.pairId) n.pairId = count(n.pairId) > 1 ? re('p' + n.pairId) : undefined;
+    // 片方だけ複製したときは元のペアのまま（術前・術後の明るさ・色味が、いつも同じ値になるように）
+    if (n.kind === 'photo' && n.pairId && roles(n.pairId) > 1) n.pairId = re('p' + n.pairId);
     return n;
   });
 }
@@ -130,6 +130,56 @@ export function fitText(l: TextLayer): TextLayer {
 
 /* ---------- 写真 ---------- */
 export const toneUsed = (l: Layer) => l.kind === 'photo' && Object.values(l.tone).some((v) => v !== 0);
+/**
+ * 同じ pairId の写真は、明るさ・色味・色合わせを必ず同じ値にする（医療広告ガイドライン）。術前の値に合わせる。
+ * 貼り付けや、別の画面で作った作品の読み込みで、ずれたまま残らないようにする最後の守り。変わらなければ元の作品を返す
+ */
+export function evenPairs(d: Doc): Doc {
+  const lead = new Map<string, PhotoLayer>();
+  for (const l of d.pages.flatMap((p) => p.layers))
+    if (l.kind === 'photo' && l.pairId && (!lead.has(l.pairId) || (l.role === 'before' && lead.get(l.pairId)!.role !== 'before'))) lead.set(l.pairId, l);
+  let changed = false;
+  const pages = d.pages.map((p) => {
+    let hit = false;
+    const layers = p.layers.map((l) => {
+      const a = l.kind === 'photo' && l.pairId ? lead.get(l.pairId) : undefined;
+      if (!a || l.kind !== 'photo' || (l.colorMatch === a.colorMatch && (Object.keys(NO_TONE) as (keyof typeof NO_TONE)[]).every((k) => l.tone[k] === a.tone[k]))) return l;
+      hit = changed = true;
+      return { ...l, tone: { ...a.tone }, colorMatch: a.colorMatch };
+    });
+    return hit ? { ...p, layers } : p;
+  });
+  return changed ? { ...d, pages } : d;
+}
+/**
+ * 写真の枠の大きさを変えたら、ペアの相手も同じ割合・同じ向きに変える（顔の大きさがそろったままになるように）。
+ * old = 変える前の作品、now = 変えた後の作品、ids = 直接変えたもの
+ */
+export function followSize(old: Doc, now: Doc, ids: Set<string>): Doc {
+  const was = new Map(old.pages.flatMap((p) => p.layers).map((l) => [l.id, l]));
+  const moved = new Map<string, { a: PhotoLayer; b: PhotoLayer }>();
+  for (const b of now.pages.flatMap((p) => p.layers)) {
+    const a = was.get(b.id);
+    if (ids.has(b.id) && b.kind === 'photo' && b.pairId && a?.kind === 'photo' && (a.w !== b.w || a.h !== b.h)) moved.set(b.pairId, { a, b });
+  }
+  if (!moved.size) return now;
+  return {
+    ...now,
+    pages: now.pages.map((p) => ({
+      ...p,
+      layers: p.layers.map((l) => {
+        const m = l.kind === 'photo' && l.pairId && !ids.has(l.id) && !l.locked ? moved.get(l.pairId) : undefined;
+        const o = was.get(l.id);
+        if (!m || l.kind !== 'photo' || o?.kind !== 'photo') return l;
+        const kx = m.b.w / m.a.w, ky = m.b.h / m.a.h;
+        const w = o.w * kx, hh = o.h * ky;
+        const cx = o.x + o.w / 2 + ((m.b.x + m.b.w / 2 - m.a.x - m.a.w / 2) * o.w) / m.a.w;
+        const cy = o.y + o.h / 2 + ((m.b.y + m.b.h / 2 - m.a.y - m.a.h / 2) * o.h) / m.a.h;
+        return { ...l, w, h: hh, x: cx - w / 2, y: cy - hh / 2, radius: m.a.radius ? (o.radius * m.b.radius) / m.a.radius : l.radius };
+      }),
+    })),
+  };
+}
 export const docToneUsed = (d: Doc) => d.pages.some((p) => p.layers.some(toneUsed));
 
 /** テンプレートにするときに外すもの: 写真・患者のフォルダ・明るさと色味 */
