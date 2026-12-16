@@ -1,5 +1,9 @@
-/** ③ 手動の画面の確認ページ（本番のビルドには入らない）。写真は canvas で描いた仮の絵だけを使う */
+/**
+ * ③ 手動の画面の確認ページ（本番のビルドには入らない）。
+ * 手元に testdata/ があればその症例写真、無ければ canvas で描いた仮の顔を使う（?draw を付けると必ず描いた顔）
+ */
 import { openManual } from '../src/manual';
+import { testPhotos } from './testphotos';
 import type { Doc, PhotoSource, RenderCtx } from '../src/doc/types';
 
 function face(bg: string, skin: string, nose: number): HTMLCanvasElement {
@@ -42,7 +46,8 @@ const small = (c: HTMLCanvasElement) => {
   t.getContext('2d')!.drawImage(c, 0, 0, 180, 240);
   return t;
 };
-const src: Record<string, HTMLCanvasElement> = {
+const real = new URLSearchParams(location.search).has('draw') ? null : await testPhotos().catch((e) => (console.warn('testdata を読めませんでした', e), null));
+const src: Record<string, HTMLCanvasElement> = real ?? {
   b1: face('#8f979f', '#e2b89c', 30), a1: face('#9aa3ab', '#eac3a8', 12), b2: face('#777f88', '#d8ad90', 34), a2: face('#a7afb6', '#efcbb2', 10),
 };
 const ctx: RenderCtx = {
@@ -51,7 +56,9 @@ const ctx: RenderCtx = {
   logo: () => undefined,
 };
 const shots = [['b1', '術前 正面'], ['a1', '術後1M 正面'], ['b2', '術前 斜め'], ['a2', '術後1M 斜め']].map(([id, label]) => ({ id, label, thumb: small(src[id]) }));
-const w = window as unknown as { log: { exit: Doc[]; export: Doc[] } };
+const w = window as unknown as { log: { exit: Doc[]; export: Doc[] }; photos: 'real' | 'drawn'; __src: typeof src };
+w.__src = src;
+w.photos = real ? 'real' : 'drawn';
 w.log = { exit: [], export: [] };
 const open = (doc?: Doc) =>
   openManual(document.querySelector('#app')!, {
