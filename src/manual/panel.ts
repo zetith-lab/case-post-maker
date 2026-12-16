@@ -1,14 +1,17 @@
 /** 右の設定欄。選んだレイヤーの種類ごとの項目だけを出す。何も選んでいなければページの設定 */
 import { NO_TONE } from '../doc/types';
-import type { Layer, Page, PhotoLayer, TextLayer } from '../doc/types';
+import type { Layer, LogoLayer, Page, PhotoLayer, TextLayer } from '../doc/types';
 import { COLORS, FONTS, LOGO_SHAPES } from '../finish';
 import { PART_LABEL } from '../render';
 import type { Part } from '../render';
 import { esc, ic } from './dom';
-import { aabb, fitText, group, isLine, mapLayers, moveBy, normDeg, reorder, resizePage, rotateAbout, setEdge, toneUsed, uid, ungroup, union } from './ops';
+import { aabb, fitText, group, isLight, isLine, mapLayers, moveBy, normDeg, reorder, resizePage, rotateAbout, setEdge, toneUsed, uid, ungroup, union } from './ops';
 import type { Order } from './ops';
 import type { Ed } from './state';
 import { newLayer } from './deps';
+
+/** ロゴの色は types.ts にまだ無いが、描画側（src/doc/render.ts）は color があれば使う */
+export type LogoLayerEx = LogoLayer & { color?: string };
 
 export const SIZES = [
   { w: 1080, h: 1350, label: 'Instagram 縦', note: '4:5' },
@@ -172,7 +175,8 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
         ${seg('切り取り', 'clip', l.clip, [['none', 'なし'], ['circle', '丸'], ['rounded', '角丸'], ['square', '四角']])}
         ${l.clip === 'rounded' ? slider('角の丸み', 'radius', l.radius, 0, 300) : ''}
         ${tgl('枠線を付ける', 'border', !!l.border)}${l.border ? colors('線の色', 'border.color', l.border.color) + slider('線の太さ', 'border.width', l.border.width, 1, 60) : ''}`);
-    return sec('logo', 'ロゴ', `<div class="mn-chips">${LOGO_SHAPES.map((s) => `<button class="mn-chip ${s.id === l.logoId ? 'on' : ''}" data-set="logoId" data-v='"${s.id}"'>${s.label}</button>`).join('')}</div>`);
+    return sec('logo', 'ロゴ', `<div class="mn-chips">${LOGO_SHAPES.map((s) => `<button class="mn-chip ${s.id === l.logoId ? 'on' : ''}" data-set="logoId" data-v='"${s.id}"'>${s.label}</button>`).join('')}</div>
+      ${LOGO_SHAPES.find((s) => s.id === l.logoId)?.tint === false ? '' : colors('色', 'color', (l as LogoLayerEx).color ?? '#ffffff')}`);
   };
 
   const pageUi = (p: Page) => `<div class="mn-ph"><b>ページ</b><small>何も選んでいないときの設定</small></div>
@@ -350,9 +354,11 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     if (k === 'blurEyes') return apply('blurEyes', on, false);
     const S = ed.selected[0];
     const short = Math.min(ed.page.w, ed.page.h);
+    // 帯と縁取りは、文字の色と反対の明るさにする（同じ色だと読めない）
+    const contrast = S?.kind === 'text' && !isLight(S.color) ? '#ffffff' : '#111111';
     const def: Record<string, unknown> = {
-      band: { color: '#111111', padding: Math.round(S?.kind === 'text' ? S.size * 0.35 : 20), radius: 0 },
-      stroke: S?.kind === 'text' ? { width: Math.max(2, Math.round(S.size * 0.06)), color: '#ffffff' } : { width: 6, color: '#111111' },
+      band: { color: contrast, padding: Math.round(S?.kind === 'text' ? S.size * 0.35 : 20), radius: 0 },
+      stroke: S?.kind === 'text' ? { width: Math.max(2, Math.round(S.size * 0.06)), color: contrast } : { width: 6, color: '#111111' },
       border: { width: Math.round(short * 0.006), color: '#ffffff' },
       label: { text: S?.kind === 'photo' && S.role === 'after' ? 'AFTER' : 'BEFORE', style: 'corner', pos: 'bl', size: 3.4, color: '#ffffff', bandColor: '#111111' },
     };

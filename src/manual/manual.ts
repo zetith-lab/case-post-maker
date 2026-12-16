@@ -8,11 +8,13 @@ import './manual.css';
 import type { Doc, Layer, Page, PhotoLayer, RenderCtx, TextLayer } from '../doc/types';
 import { FONTS, LOGO_SHAPES } from '../finish';
 import { newDoc, newLayer, newPage, renderPage } from './deps';
-import { ask, esc, h, ic, sheet, toast } from './dom';
+import { toast } from '../ui/motion';
+import { ask, esc, h, ic, sheet } from './dom';
 import { addImage, manualCtx, onImageReady, prepareImages } from './images';
 import { makeLayers } from './layers';
-import { carryShots, copyPage, fitText, freshIds, mapLayers, moveBy } from './ops';
+import { carryShots, copyPage, fitText, freshIds, isLight, mapLayers, moveBy } from './ops';
 import { copyThumb, makePanel } from './panel';
+import type { LogoLayerEx } from './panel';
 import { makeStage } from './stage';
 import { Ed } from './state';
 import type { ShotChoice } from './state';
@@ -73,10 +75,16 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
   const stage = makeStage(ed, ctx, {
     zoom: (z) => ($('.mn-zv').textContent = `${Math.round(z * 100)}%`),
     pickPhoto: (id) => pickShots([id]),
-    locked: () => toast(el, 'ロックしています。レイヤーの一覧で外せます'),
+    locked: () => toast('ロックしています。レイヤーの一覧で外せます'),
   });
   $('.mn-main').append(stage.el);
   stage.fit();
+
+  /** 知らせの「元に戻す」。そのあと別の操作をしていたら、違うものを戻さないように何もしない */
+  const undoThis = () => {
+    const d = ed.doc;
+    return () => (ed.doc === d && el.isConnected ? ed.undo() : toast('そのあと別の操作をしたので、上の「取り消す」で順番に戻してください'));
+  };
 
   /* ---------- 追加 ---------- */
   const short = () => Math.min(ed.page.w, ed.page.h);
@@ -186,7 +194,7 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
     for (const f of fs) {
       try {
         const i = await addImage(f);
-        if (!i.saved) toast(el, 'この端末に保存できませんでした。画面を閉じると、この画像は消えます');
+        if (!i.saved) toast('この端末に保存できませんでした。画面を閉じると、この画像は消えます');
         if (forPage) ed.edit((p) => ({ ...p, bgImage: { src: i.src, fit: 'cover' } }));
         else if (replace)
           ed.edit((p) => mapLayers(p, new Set([replace]), (l) => {
@@ -200,7 +208,7 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
           add([newLayer('image', { src: i.src, w: i.w * k, h: i.h * k })]);
         }
       } catch {
-        toast(el, `「${f.name}」は画像として読めませんでした`);
+        toast(`「${f.name}」は画像として読めませんでした`);
       }
     }
   };
@@ -210,7 +218,9 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
     const img = ctx.logo(id);
     const ar = img ? img.naturalWidth / img.naturalHeight : 3;
     const w = ar >= 1 ? short() * 0.4 : short() * 0.4 * ar;
-    add([{ ...l, w, h: w / ar }]);
+    // 同梱のロゴは白いので、明るい背景では黒で置く
+    const logo: LogoLayerEx = { ...l, w, h: w / ar, color: isLight(ed.page.bg) ? '#111111' : '#ffffff' };
+    add([logo]);
   };
 
   /* ---------- 左の「追加」 ---------- */
@@ -233,7 +243,7 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
     },
     shape: {
       title: '図形',
-      items: [['rect', `${ic('rect', 26)}<b>四角</b>`], ['round', `${ic('size', 26)}<b>角丸の四角</b>`], ['ellipse', `${ic('ellipse', 26)}<b>丸</b>`], ['line', `${ic('line', 26)}<b>線</b>`], ['arrow', `${ic('arrow', 26)}<b>矢印</b>`], ['chevron', `${ic('chevron', 26)}<b>›</b>`]],
+      items: [['rect', `${ic('rect', 26)}<b>四角</b>`], ['round', `${ic('round', 26)}<b>角丸の四角</b>`], ['ellipse', `${ic('ellipse', 26)}<b>丸</b>`], ['line', `${ic('line', 26)}<b>線</b>`], ['arrow', `${ic('arrow', 26)}<b>矢印</b>`], ['chevron', `${ic('chevron', 26)}<b>山かっこ（›）</b>`]],
       go: addShape,
     },
     logo: {
@@ -283,7 +293,7 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
         const r = h(`<div class="mn-tpl"><span class="mn-th"></span><div><b>${esc(t.name)}</b><small>${t.doc.pages.length} ページ・${t.doc.pages[0].w}×${t.doc.pages[0].h}</small>
           <div class="mn-chips"><button class="mn-chip" data-x="use">これで作る</button><button class="mn-chip" data-x="add">ページに足す</button><button class="mn-ib sm" data-x="del" aria-label="「${esc(t.name)}」を削除">${ic('trash', 18)}</button></div></div></div>`);
         const p0 = t.doc.pages[0];
-        void prepareImages(t.doc).then(() => r.firstElementChild!.append(renderPage(p0, ctx, { scale: 160 / Math.max(p0.w, p0.h) })));
+        void prepareImages(t.doc).then(() => r.firstElementChild!.append(renderPage(p0, ctx, { scale: 160 / Math.max(p0.w, p0.h), pages: t.doc.pages })));
         r.onclick = async (e) => {
           const x = (e.target as Element).closest<HTMLElement>('[data-x]')?.dataset.x;
           if (!x) return;
@@ -303,10 +313,10 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
             ed.pi = at;
             ed.setDoc({ ...ed.doc, pages: [...ed.doc.pages, ...pages] });
           } else {
-            pages[0] = carryShots(ed.page, pages[0]);
+            const next = carryShots(ed.doc.pages, pages);
             ed.pi = 0;
-            ed.setDoc({ ...ed.doc, pages });
-            toast(el, `「${t.name}」に置きかえました`, () => ed.undo());
+            ed.setDoc({ ...ed.doc, pages: next });
+            toast(`「${t.name}」に置きかえました`, { undo: undoThis() });
           }
         };
         box.append(r);
@@ -316,9 +326,9 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
     s.el.querySelector<HTMLButtonElement>('[data-save]')!.onclick = () => {
       const i = s.el.querySelector<HTMLInputElement>('.mn-save input')!;
       const name = i.value.trim() || `テンプレート ${listTemplates().length + 1}`;
-      if (!saveTemplate(name, ed.doc)) return toast(el, '保存できませんでした。使わないテンプレートを削除してから、もう一度お試しください');
+      if (!saveTemplate(name, ed.doc)) return toast('保存できませんでした。使わないテンプレートを削除してから、もう一度お試しください');
       list();
-      toast(el, `「${name}」を保存しました`);
+      toast(`「${name}」を保存しました`);
     };
   };
 
@@ -330,7 +340,7 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
   const duplicate = () => ed.sel.size && paste(ed.selected, true);
   const remove = () => {
     const ids = new Set(ed.selected.filter((l) => !l.locked).map((l) => l.id));
-    if (!ids.size) return ed.sel.size ? toast(el, 'ロックしているものは削除できません') : undefined;
+    if (!ids.size) return ed.sel.size ? toast('ロックしているものは削除できません') : undefined;
     ed.sel = new Set();
     ed.crop = null;
     ed.edit((p) => ({ ...p, layers: p.layers.filter((l) => !ids.has(l.id)) }));
@@ -343,7 +353,7 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
     duplicate: () => void duplicate(),
     remove: () => void remove(),
     startText: stage.startText,
-    toast: (m) => toast(el, m),
+    toast: (m) => toast(m),
   });
   makeLayers(ed, $('.mn-ll'));
 
@@ -353,7 +363,7 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
   const thumb = (p: Page) => {
     let c = thumbs.get(p);
     if (!c) {
-      c = renderPage(p, ctx, { scale: (64 * Math.min(2, devicePixelRatio || 1)) / p.h });
+      c = renderPage(p, ctx, { scale: (64 * Math.min(2, devicePixelRatio || 1)) / p.h, pages: ed.doc.pages });
       thumbs.set(p, c);
     }
     return c;
@@ -394,7 +404,7 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
     ed.crop = null;
     ed.pi = to;
     ed.setDoc({ ...ed.doc, pages: P });
-    if (a === 'del') toast(el, `${i + 1} ページ目を削除しました`, () => ed.undo());
+    if (a === 'del') toast(`${i + 1} ページ目を削除しました`, { undo: undoThis() });
   });
 
   /* ---------- 上のバー ---------- */
@@ -431,7 +441,7 @@ export function openManual(root: HTMLElement, opts: ManualOptions): void {
   };
   const doExport = async () => {
     ed.commit();
-    if (!ed.doc.pages.some((p) => p.layers.some((l) => !l.hidden))) return toast(el, 'まだ何も置いていません');
+    if (!ed.doc.pages.some((p) => p.layers.some((l) => !l.hidden))) return toast('まだ何も置いていません');
     if (ed.needsWarning) {
       const ok = await ask(el, {
         title: '写真の明るさ・色味を変えています',

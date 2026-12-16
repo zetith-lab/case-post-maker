@@ -102,6 +102,8 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     const p = ed.editing ? { ...p0, layers: p0.layers.filter((l) => l.id !== ed.editing) } : p0;
     const scale = scaleNow(p);
     const key = `${p.id}/${scale}`;
+    // 前後ペアの相手は、動かしている間に分けた残りや別のページにいるので、元のページごと渡す
+    const pages = [p0, ...ed.doc.pages.filter((q) => q !== p0)];
     // 動かしている間は、動かさないものを描きためて使い回す（写真が多くても重くならない）
     const ids = gest?.on && !gest.free ? gest.ids : null;
     if (ids && cache?.key !== key) {
@@ -111,15 +113,15 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
         const up = p.layers.slice(b + 1);
         cache = {
           key, ids,
-          below: renderPage({ ...p, layers: p.layers.slice(0, a) }, ctx, { scale }),
-          above: up.some((l) => !l.hidden) ? renderPage({ ...p, bg: null, bgImage: null, layers: up }, ctx, { scale }) : null,
+          below: renderPage({ ...p, layers: p.layers.slice(0, a) }, ctx, { scale, pages }),
+          above: up.some((l) => !l.hidden) ? renderPage({ ...p, bg: null, bgImage: null, layers: up }, ctx, { scale, pages }) : null,
         };
       }
     }
     if (!ids) cache = null;
     const pics = cache
-      ? [cache.below, renderPage({ ...p, bg: null, bgImage: null, layers: p.layers.filter((l) => cache!.ids.has(l.id)) }, ctx, { scale }), cache.above]
-      : [renderPage(p, ctx, { scale })];
+      ? [cache.below, renderPage({ ...p, bg: null, bgImage: null, layers: p.layers.filter((l) => cache!.ids.has(l.id)) }, ctx, { scale, pages }), cache.above]
+      : [renderPage(p, ctx, { scale, pages })];
     const first = pics[0]!;
     if (cv.width !== first.width || cv.height !== first.height) {
       cv.width = first.width;
