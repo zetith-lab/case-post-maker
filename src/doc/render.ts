@@ -77,13 +77,13 @@ function place(layer: PhotoLayer, page: Page, ctx: RenderCtx, opt: RenderOptions
   const mateLayer = mateOf(layer, page, opt.pages);
   const mate = mateLayer?.shotId ? (ctx.photo(mateLayer.shotId) as PhotoSourceEx | undefined) ?? null : null;
   const angleOf = (s: PhotoSourceEx): Angle => s.angle ?? (s.analysis?.faceFound ? classify(s.analysis) : layer.angleHint ?? 'front');
-  const side = (s: PhotoSourceEx, adj: PhotoLayer['adjust']): Side => {
+  const side = (s: PhotoSourceEx, l: PhotoLayer): Side => {
     const a = analysisOf(s);
     const shot = { photo: s.photo, full: opt.final ? s.full : undefined, a, angle: angleOf(s) } as Shot;
-    return { shot, adj: { lr: adj, tb: adj }, blurs: a.eyes };
+    return { shot, adj: { lr: l.adjust, tb: l.adjust }, blurs: l.blurs && l.blurs.shot === l.shotId ? l.blurs.eyes : a.eyes };
   };
-  const me = side(src, layer.adjust);
-  const other = mate && mateLayer ? side(mate, mateLayer.adjust) : null;
+  const me = side(src, layer);
+  const other = mate && mateLayer ? side(mate, mateLayer) : null;
   const isAfter = !!other && layer.role === 'after';
   const before = isAfter ? other : me;
   const after = isAfter ? me : other ?? me;
@@ -193,7 +193,8 @@ function photoCell(p: Placed, layer: PhotoLayer, k: number, final: boolean): HTM
 /** 使い回しの絵を捨てる（患者を切り替えたときなど） */
 export const clearRenderCache = () => cells.clear();
 
-function drawLabel(c: CanvasRenderingContext2D, layer: PhotoLayer, page: Page) {
+/** 写真の上の表記。調整の画面でも同じものを描く（原点は写真欄の左上） */
+export function drawLabel(c: CanvasRenderingContext2D, layer: Pick<PhotoLayer, 'label' | 'w' | 'h'>, page: Pick<Page, 'w' | 'h'>) {
   const lb = layer.label;
   if (!lb || !lb.text.trim()) return;
   const { w, h } = layer;

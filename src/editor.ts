@@ -29,6 +29,8 @@ export interface EditorCtx {
   colorMatch: number;
   blurSize: number;
   opts: (label: string) => Options;
+  /** 表記を型のとおりに描くとき（②）。w 枚目のマスに描く。k は画面用の縮小率。渡すときは opts の labels を false にする */
+  drawLabel?: (g: CanvasRenderingContext2D, w: number, k: number) => void;
   /** 色合わせの強さ（全体の設定）を保存する */
   setColorMatch: (v: number) => void;
   onDone: (r: { cells: Side[]; blurOn: boolean }) => void;
@@ -232,6 +234,7 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
     g.globalAlpha = 1;
     g.clearRect(0, 0, CW, CH);
     g.drawImage(renderSide(work[w], M, CW, CH, cellXfer(work, w, strength), o, labels[w] ?? '', layout), 0, 0);
+    ctx.drawLabel?.(g, w, k);
     if (onion && w === sel && N > 1) {
       const ow = other(w);
       g.globalAlpha = onionAlpha;

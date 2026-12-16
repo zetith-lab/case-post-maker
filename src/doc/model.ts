@@ -4,6 +4,7 @@
  * どの関数も引数の Doc を書き換えず、変えたところだけ新しくした Doc を返す（③ の取り消しは前の Doc を取っておくだけでよい）。
  * 変わるところがなければ、渡された Doc をそのまま返す（=== で「変化なし」が分かる）。
  */
+import type { Ellipse } from '../detect';
 import { ANGLES } from '../classify';
 import { FONTS } from '../finish';
 import {
@@ -355,6 +356,14 @@ export function normalizeLabelStyle(x: unknown): Omit<PhotoLabel, 'text'> | null
   };
 }
 
+/** 手で動かしたぼかしの位置。1 つでも壊れていれば捨てて自動の位置に戻す（目が出てしまわないように） */
+function toBlurs(x: unknown): Pick<PhotoLayer, 'blurs'> {
+  const o = obj(x);
+  if (typeof o.shot !== 'string' || !Array.isArray(o.eyes)) return {};
+  const ok = (e: unknown): e is Ellipse => isObj(e) && [e.cx, e.cy, e.rx, e.ry].every((n) => typeof n === 'number' && Number.isFinite(n)) && (e.rx as number) > 0 && (e.ry as number) > 0;
+  return o.eyes.every(ok) ? { blurs: { shot: o.shot, eyes: o.eyes.map(({ cx, cy, rx, ry }) => ({ cx, cy, rx, ry })) } } : {};
+}
+
 function normalizeLayer(x: unknown, page: Page): Layer | null {
   if (!isObj(x)) return null;
   const kind = x.kind as LayerKind;
@@ -389,6 +398,7 @@ function normalizeLayer(x: unknown, page: Page): Layer | null {
         part: oneOf(x.part, ['eyes', 'mouth', 'nose', 'chin', null] as const, null),
         adjust: { zoom: toNum(a.zoom, 1, 0.05, 50), dx: toNum(a.dx, 0), dy: toNum(a.dy, 0), rot: toNum(a.rot, 0) },
         blurEyes: x.blurEyes === true,
+        ...toBlurs(x.blurs),
         blackBg: toNum(x.blackBg, 0, 0, 100),
         colorMatch: toNum(x.colorMatch, dl.colorMatch, 0, 1),
         tone: toTone(x.tone),
