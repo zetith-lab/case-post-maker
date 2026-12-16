@@ -48,7 +48,7 @@ export interface PhotoAdjust {
   rot: number;
 }
 
-/** 明るさ・色味（③ だけ。既定は全部 0 = なし）。-100〜100 */
+/** 明るさ・色味（③ だけ。既定は全部 0 = なし）。-100〜100。前後ペア（同じ pairId）は必ず同じ値にする（医療広告ガイドライン） */
 export interface Tone {
   brightness: number;
   contrast: number;
@@ -187,6 +187,8 @@ export interface CaseTypeSlot {
   role: 'before' | 'after' | 'single';
   pairId?: string;
   angleHint?: Angle;
+  /** 寄りの部位（部位アップの型） */
+  part?: 'eyes' | 'mouth' | 'nose' | 'chin' | null;
 }
 
 export interface CaseType {
