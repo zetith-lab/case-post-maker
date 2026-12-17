@@ -1770,7 +1770,7 @@ async function showFinish() {
     <label class="slrow">${icon('text', 16)}<span>大きさ</span><input type="range" id="labSize" min="0.5" max="2" step="0.05" value="${fin.label.scale}"><small>${Math.round(fin.label.scale * 100)}%</small></label>
     ${F.viewWindow(fin) ? `<div class="sublab">下の高さ（投稿の帯に合わせる）</div><div class="chips"><button class="chip ${fin.label.edge !== 'photo' ? 'on' : ''}" data-ledge="band">帯の上</button><button class="chip ${fin.label.edge === 'photo' ? 'on' : ''}" data-ledge="photo">写真の下端</button></div>` : ''}
     <details class="more" id="labMore"${labelOpen ? ' open' : ''}><summary>言葉・形・色・位置・書体</summary><div class="morein">
-    <div class="chips wrap">${F.LABEL_WORDS.map((w) => `<button class="chip ${fin.labelWord === w.id ? 'on' : ''}" data-lw="${w.id}">${esc(F.wordOf(w.id, 'BEFORE') + ' / ' + F.wordOf(w.id, nowAfter))}</button>`).join('')}</div>
+    <div class="chips wrap">${F.allLabelWords().map((w) => `<button class="chip ${fin.labelWord === w.id ? 'on' : ''}" data-lw="${w.id}">${esc(F.wordOf(w.id, 'BEFORE') + ' / ' + F.wordOf(w.id, nowAfter))}</button>`).join('')}</div>
     <div class="chips"><button class="chip ${fin.label.shape !== 'pill' ? 'on' : ''}" data-lshape="text">文字だけ</button><button class="chip ${fin.label.shape === 'pill' ? 'on' : ''}" data-lshape="pill">文字の背景（角丸）</button></div>
     ${fin.label.shape === 'pill' ? `<div class="sublab">文字の背景の色</div>${swatches(fin.label.pillColor ?? '#111111', 'data-pillc')}` : ''}
     ${swatches(fin.label.color, 'data-labc')}
@@ -1781,8 +1781,8 @@ async function showFinish() {
   const anyLogo = Object.values(logoOk).some(Boolean);
   const places: [F.Place, string][] = [['tr', '右上'], ['tl', '左上'], ['br', '右下'], ['bl', '左下'], ['bc', '下中央'], ['seam', 'ペアの境目'], ['c', '中央'], ['tile', '敷き詰め']];
   const logoPanel = `<div class="logos">${[['', 'なし', true] as const, ...F.LOGO_SHAPES.map((s) => [s.id, s.label, logoOk[s.id]] as const)]
-    .map(([id, lab, ok]) => `<button class="logo ${(fin.logo.shape ?? '') === id ? 'on' : ''}" data-logo="${id}" ${ok ? '' : 'disabled'}>${lab}</button>`)
-    .join('')}</div>
+    .map(([id, lab, ok]) => `<button class="logo ${(fin.logo.shape ?? '') === id ? 'on' : ''}" data-logo="${id}" ${ok ? '' : 'disabled'}>${esc(lab)}</button>`)
+    .join('')}<button class="logo" data-addlogo>＋ 追加</button></div>
     ${anyLogo ? '' : '<p class="note">ロゴの素材がまだアプリに入っていません。素材が入ると、ここで形を選べます。</p>'}
     ${swatches(fin.logo.color, 'data-lc')}
     <div class="chips wrap">${places.map(([v, t]) => `<button class="chip ${fin.logo.place === v ? 'on' : ''}" data-place="${v}" ${fin.band.on ? 'disabled' : ''}>${t}</button>`).join('')}</div>
@@ -2016,6 +2016,17 @@ async function showFinish() {
   $$<HTMLButtonElement>('[data-font]').forEach((b) => (b.onclick = () => ((fin.label.font = F.FONTS.find((f) => f.id === b.dataset.font)!.css), update())));
   range('bw', (v) => (fin.border.width = v));
   bindColor('data-bc', (c) => (fin.border.color = c));
+  $$<HTMLButtonElement>('[data-addlogo]').forEach(
+    (b) =>
+      (b.onclick = async () => {
+        const s = await pickLogoFile();
+        if (!s) return;
+        logoOk[s.id] = true;
+        fin.logo.shape = s.id;
+        await F.prepareLogo(BASE, s.id);
+        update();
+      }),
+  );
   $$<HTMLButtonElement>('[data-logo]').forEach((b) => (b.onclick = () => ((fin.logo.shape = b.dataset.logo || null), update())));
   bindColor('data-lc', (c) => (fin.logo.color = c));
   $$<HTMLButtonElement>('[data-place]').forEach((b) => (b.onclick = () => ((fin.logo.place = b.dataset.place as F.Place), update())));
@@ -2486,7 +2497,7 @@ function showProfiles(back: () => void = () => showTop()) {
     h(`<div class="chips wrap" id="clinics">${PF.clinics.map((c) => `<button class="chip ${c.id === cl.id ? 'on' : ''}" data-c="${c.id}">${esc(c.name)}</button>`).join('')}
       <button class="chip" id="cadd">${icon('plus', 14)}院を追加</button></div>`),
   );
-  const words: [string, string][] = [['', 'テンプレートのまま'], ...F.LABEL_WORDS.map((w) => [w.id, w.label] as [string, string])];
+  const words: [string, string][] = [['', 'テンプレートのまま'], ...F.allLabelWords().map((w) => [w.id, w.label] as [string, string])];
   const shapes: [string, string][] = [['', 'テンプレートのまま'], ['text', '文字だけ'], ['pill', '文字の背景（角丸）']];
   const lplaces: [string, string][] = [['', 'テンプレートのまま'], ['tr', '右上'], ['tl', '左上'], ['br', '右下'], ['bl', '左下'], ['bc', '下中央'], ['seam', 'ペアの境目']];
   const opt = (list: [string, string][], cur: string) => list.map(([v, t]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`).join('');
@@ -2500,6 +2511,8 @@ function showProfiles(back: () => void = () => showTop()) {
     <label class="fld"><span>ロゴの位置</span><select data-f="logoPlace">${opt(lplaces, cl.logoPlace)}</select></label>
     <label class="fld"><span>投稿の最後に付ける文の型</span><textarea data-f="format" rows="9">${esc(cl.format)}</textarea>
       <small class="note">${PF.PLACEHOLDERS.map(([k, t]) => `<code>${k}</code> ${t}`).join('　')}。中身が空の行と見出しは自動で消えます。</small></label>
+    <label class="fld"><span>院の住所（{address}）</span><textarea data-f="address" rows="2" placeholder="〒…　住所・最寄り駅">${esc(cl.address)}</textarea>
+      <button class="chip sm" id="caddr" type="button">${icon('copy', 12)}住所をコピー</button></label>
     <label class="fld"><span>住所・案内（{footer}）</span><textarea data-f="footer" rows="3" placeholder="住所・最寄り駅・予約の方法など">${esc(cl.footer)}</textarea></label>
     <label class="fld"><span>ハッシュタグ（{hashtags}）</span><textarea data-f="hashtags" rows="2" placeholder="#鼻整形 #二重整形">${esc(cl.hashtags)}</textarea></label>
     <div class="two"><button class="btn ghost" id="cfmt">型を初期に戻す</button><button class="btn ghost" id="cdel" ${PF.clinics.length > 1 ? '' : 'disabled'}>${icon('trash', 16)}この院を消す</button></div>
@@ -2513,6 +2526,7 @@ function showProfiles(back: () => void = () => showTop()) {
       if (el.dataset.f === 'name') showProfiles(back);
     };
   });
+  $('#caddr', form).onclick = () => navigator.clipboard?.writeText(cl.address).then(() => toast('住所をコピーしました'));
   $('#cfmt', form).onclick = () => ((cl.format = PF.DEFAULT_FORMAT), PF.saveClinics(), showProfiles(back));
   $('#cdel', form).onclick = () => {
     if (!confirm(`「${cl.name}」の設定を消しますか？`)) return;
@@ -2529,6 +2543,30 @@ function showProfiles(back: () => void = () => showTop()) {
     PF.setActive(c.id);
     showProfiles(back);
   };
+
+  app.append(h(`<h2 class="sect">時期ラベルの言葉（自分で追加）</h2>`));
+  const cwBox = h(`<section class="card form prof"><p class="note">「術前 / 術後6ヶ月」のような言葉の組を足すと、上の「時期ラベルの言葉」と仕上げ画面で選べます。期間は <code>{p}</code> に入ります（6ヶ月・3週間など）。</p></section>`);
+  F.customWords.forEach((w, i) => {
+    const r = h(`<div class="cwrow"><div class="two"><input data-w="name" value="${esc(w.name)}" placeholder="呼び名" aria-label="呼び名"><input data-w="before" value="${esc(w.before)}" placeholder="術前" aria-label="術前の言葉"></div>
+      <div class="two"><input data-w="afterP" value="${esc(w.afterP)}" placeholder="術後{p}" aria-label="術後（期間あり）"><input data-w="after" value="${esc(w.after)}" placeholder="術後" aria-label="術後（期間なし）"></div>
+      <button class="ib sm" data-wdel aria-label="この言葉を消す">${icon('trash', 16)}</button></div>`);
+    $$<HTMLInputElement>('[data-w]', r).forEach((el) => (el.onchange = () => ((w as unknown as Record<string, string>)[el.dataset.w!] = el.value, F.saveCustomWords())));
+    $('[data-wdel]', r).onclick = () => {
+      F.customWords.splice(i, 1);
+      PF.clinics.forEach((c) => c.labelWord === w.id && (c.labelWord = ''));
+      F.saveCustomWords();
+      PF.saveClinics();
+      showProfiles(back);
+    };
+    cwBox.append(r);
+  });
+  cwBox.append(h(`<button class="btn ghost" id="cwadd">${icon('plus', 18)}言葉を追加</button>`));
+  $('#cwadd', cwBox).onclick = () => {
+    F.customWords.push({ id: 'w' + PF.newId(), name: '', before: '術前', after: '術後', afterP: '術後{p}' });
+    F.saveCustomWords();
+    showProfiles(back);
+  };
+  app.append(cwBox);
 
   app.append(h(`<h2 class="sect">医師</h2>`));
   const dl = h(`<div class="list docs"></div>`);
@@ -2667,6 +2705,30 @@ function showTemplates(back: () => void = () => showTop()) {
 // =====================================================================
 // ロゴ・素材
 // =====================================================================
+/** 端末の画像（PNG/SVG）を選んでロゴに加える。加えたロゴを返す */
+function pickLogoFile(): Promise<F.LogoShape | null> {
+  return new Promise((res) => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/png,image/svg+xml,image/*';
+    inp.onchange = async () => {
+      const f = inp.files?.[0];
+      if (!f) return res(null);
+      const name = window.prompt('ロゴの名前', f.name.replace(/\.[^.]+$/, ''));
+      if (name === null) return res(null);
+      const tint = confirm('単色のロゴですか？\nOK：仕上げで色を変えて使う\nキャンセル：色はそのまま使う');
+      try {
+        const s = await F.addUserLogo(f, name.trim(), tint);
+        if (!s) alert('この端末に保存できませんでした（保存できる量の上限）。使わないロゴを消してから試してください。');
+        res(s);
+      } catch (e) {
+        alert((e as Error).message || '画像を読めませんでした');
+        res(null);
+      }
+    };
+    inp.click();
+  });
+}
 async function showLogos() {
   setScreen('logos');
   app.replaceChildren(h(topBar(backBtn('TOP へ'), 'ロゴ・素材')));
@@ -2675,7 +2737,9 @@ async function showLogos() {
   const grid = h(`<div class="logogrid"></div>`);
   F.LOGO_SHAPES.forEach((s, i) => {
     const img = ok[i];
-    const c = h(`<div class="card logoc ${img ? '' : 'off'}"><span class="lg"></span><b>${s.label}</b><small>${img ? (s.tint ? '色を変えて使えます' : '色はそのまま') : 'まだ入っていません'}</small></div>`);
+    const c = h(`<div class="card logoc ${img ? '' : 'off'}"><span class="lg"></span><b>${esc(s.label)}</b><small>${img ? (s.tint ? '色を変えて使えます' : '色はそのまま') : 'まだ入っていません'}</small>${s.data ? `<button class="chip sm" data-rmlogo="${s.id}">${icon('trash', 12)}消す</button>` : ''}</div>`);
+    const rm = c.querySelector<HTMLButtonElement>('[data-rmlogo]');
+    if (rm) rm.onclick = () => confirm(`ロゴ「${s.label}」を消しますか？`) && (F.removeUserLogo(s.id), showLogos());
     if (img) {
       const im = img.cloneNode() as HTMLImageElement;
       $('.lg', c).append(im);
@@ -2683,6 +2747,9 @@ async function showLogos() {
     grid.append(c);
   });
   app.append(grid);
+  app.append(h(`<button class="btn ghost" id="addlogo">${icon('plus', 18)}ロゴを追加（PNG / SVG）</button>`));
+  $('#addlogo').onclick = async () => (await pickLogoFile()) && showLogos();
+  app.append(h(`<p class="note">追加したロゴは、この端末にだけ保存されます。仕上げ・カスタムのロゴ選びに出ます。</p>`));
   app.append(
     h(`<p class="note">ロゴはアプリに入れて使います（毎回の読み込みは不要）。形ごとに1点入っていれば、色は仕上げ画面で自由に変えられます。ロゴを差し替えるときはアプリを更新します。</p>`),
   );
@@ -2796,15 +2863,14 @@ function showMaster() {
   if (!m) {
     app.append(h(`<section class="card"><p>まだ読み込んでいません。${dbx.isLoggedIn() ? '右上のボタンで Dropbox から読み込みます。' : 'Dropbox にログインすると読み込めます。'}</p></section>`));
   } else {
-    const nOk = m.rows.filter((r) => r.checked).length;
     app.append(
-      h(`<p class="note">${m.rows.length} 件（確認済み ${nOk} 件）・${dateLabel(m.loadedAt)} ${new Date(m.loadedAt).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} に ${m.from.startsWith('/') ? 'Dropbox' : '端末のファイル'}から読み込み</p>`),
+      h(`<p class="note">${m.rows.length} 件・${dateLabel(m.loadedAt)} ${new Date(m.loadedAt).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} に ${m.from.startsWith('/') ? 'Dropbox' : '端末のファイル'}から読み込み</p>`),
     );
     const list = h(`<div class="mlist"></div>`);
     for (const r of m.rows)
       list.append(
-        h(`<section class="card mrow ${r.checked ? '' : 'warn'}">
-          <div class="rowx"><b>${esc(r.name)}</b><span class="stat ${r.checked ? 'ok' : 'warn'}">${r.checked ? '確認済み' : '要確認'}</span></div>
+        h(`<section class="card mrow">
+          <div class="rowx"><b>${esc(r.name)}</b></div>
           <small class="mono">${r.aliases.map(esc).join('／')}</small>
           ${r.subtitle ? `<small>サブタイトル：${esc(r.subtitle)}</small>` : ''}
           <small>費用：${esc(r.price || '—')}</small>
@@ -2816,7 +2882,6 @@ function showMaster() {
   }
   app.append(
     h(`<div class="foot"><button class="btn ghost" id="file">${icon('folder', 18)}<span>端末の Excel から読み込む</span></button></div>`),
-    h(`<p class="note center">「状態」が「確認済み」でない行は、依頼文の画面で「要確認」と表示します。</p>`),
   );
   $('#reload').onclick = async () => {
     if (!dbx.isLoggedIn()) return alert('Dropbox にログインしてください。');
@@ -2896,20 +2961,18 @@ function showPrompt() {
       : ms
           .map((m) =>
             m.row
-              ? `<span class="pm ${m.row.checked ? '' : 'warn'}"><b>${esc(m.token)}</b>→${esc(m.row.name)}${m.row.checked ? '' : '<em>要確認</em>'}</span>`
+              ? `<span class="pm"><b>${esc(m.token)}</b>→${esc(m.row.name)}</span>`
               : `<span class="pm none"><b>${esc(m.token)}</b>→ マスタにありません</span>`,
           )
           .join('');
     const disc = caption(rows);
     $('#disc').textContent = disc || '（術式マスタに当たる術式がありません）';
     $<HTMLButtonElement>('#copy2').disabled = !disc;
-    const unchecked = rows.filter((r) => !r.checked);
     const missing = ms.filter((m) => !m.row);
     $('#discwarn').innerHTML =
-      unchecked.length || missing.length
+      missing.length
         ? alertBox(
             [
-              unchecked.length ? `「${unchecked.map((r) => r.name).join('」「')}」は術式マスタで「要確認」です。価格・リスク文を確かめてから使ってください。` : '',
               missing.length ? `「${missing.map((m) => m.token).join('」「')}」は術式マスタにないので、この文に入っていません。` : '',
             ]
               .filter(Boolean)
