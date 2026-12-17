@@ -17,6 +17,7 @@ import {
   type Part,
   type PairState,
   type Side,
+  POST_FIT,
 } from './render';
 
 export type MakeKind = 'pair' | 'singles' | 'single' | 'sheet' | 'stack' | 'reel' | 'multi';
@@ -397,11 +398,12 @@ export function contentSize(f: FinishSettings) {
   const topH = f.heading.band && f.heading.lines.some((l) => l.trim()) ? Math.round(f.size.h * f.heading.bandRatio) : 0;
   return { w: f.size.w, h: f.size.h - bandH - topH, bandH, topH };
 }
+/** 投稿で帯に隠れない範囲（1080×1350 の y）。実測で、上の帯は最大 350、下の帯は 1185 から */
+export const POST_VIEW = { top: 350, bottom: 1185 };
 /**
  * 投稿 1 枚（1080×1350）で書き出すとき、上下の帯に隠れずに見える範囲（測った値: 上から 350〜1185）。
  * 顔はこの範囲に収める。返すのは写真の範囲の高さに対する比（y = 上端、h = 高さ）。それ以外のサイズは null
  */
-const POST_VIEW = { top: 350, bottom: 1185 };
 export function viewWindow(f: FinishSettings): { y: number; h: number } | null {
   if (f.size.w !== 1080 || f.size.h !== 1350) return null;
   const C = contentSize(f);
@@ -504,7 +506,7 @@ export function cellMatrix(cells: Side[], i: number, angle: Angle, rule: Layout,
   const p: PairState = { angle, before: cells[0], after: cells[i], part };
   const which = i === 0 ? 'before' : 'after';
   if (!win) return sideMatrix(p, which, rule, CW, CH, undefined, cells);
-  return mul([1, 0, 0, 1, 0, win.y * CH], sideMatrix(p, which, rule, CW, win.h * CH, undefined, cells));
+  return mul([1, 0, 0, 1, 0, win.y * CH], sideMatrix(p, which, rule, CW, win.h * CH, undefined, cells, POST_FIT));
 }
 /** cells[0] を基準にした色合わせ（2枚のときは暗い方を、3枚以上は基準以外を基準へ） */
 export function cellXfer(cells: Side[], i: number, strength: number) {
@@ -594,7 +596,7 @@ function drawCells(
   }
   cells.forEach((s, i) => {
     const M = scaleM(cellMatrix(cells, i, angle, rule, CW, CH, part, win), scale);
-    const cell = renderSide(s, M, cw, ch, cellXfer(cells, i, b.colorMatch), o, labels[i] ?? '', rule);
+    const cell = renderSide(s, M, cw, ch, cellXfer(cells, i, b.colorMatch), win ? { ...o, labelWin: win } : o, labels[i] ?? '', rule);
     g.drawImage(cell, x0 + (i % cols) * (cw + gap), y0 + Math.floor(i / cols) * (ch + gap));
   });
   drawGrid(g, x0, y0, cols, rows, cw, ch, gap, f.border, scale);
@@ -627,7 +629,7 @@ function renderContent(item: Item, f: FinishSettings, b: Base, scale: number, pa
       const cells = [item.pair.before, item.pair.after];
       const i = part === 'after' ? 1 : 0;
       const M = scaleM(cellMatrix(cells, i, item.pair.angle, k.rule, k.CW, k.CH, item.pair.part, k.win), scale);
-      const c = renderSide(cells[i], M, W, H, cellXfer(cells, i, b.colorMatch), o, i ? o.afterLabel : o.beforeLabel ?? 'BEFORE', k.rule);
+      const c = renderSide(cells[i], M, W, H, cellXfer(cells, i, b.colorMatch), { ...o, labelWin: k.win }, i ? o.afterLabel : o.beforeLabel ?? 'BEFORE', k.rule);
       g.drawImage(c, 0, 0);
       drawGrid(g, 0, 0, 1, 1, W, H, 0, f.border, scale);
       return out;
@@ -635,7 +637,7 @@ function renderContent(item: Item, f: FinishSettings, b: Base, scale: number, pa
     case 'single': {
       const o = noBorder(toOptions(f, b, item.label));
       const M = scaleM(cellMatrix([item.side], 0, item.angle, k.rule, k.CW, k.CH, null, k.win), scale);
-      g.drawImage(renderSide(item.side, M, W, H, null, o, o.afterLabel, k.rule), 0, 0);
+      g.drawImage(renderSide(item.side, M, W, H, null, { ...o, labelWin: k.win }, o.afterLabel, k.rule), 0, 0);
       drawGrid(g, 0, 0, 1, 1, W, H, 0, f.border, scale);
       return out;
     }

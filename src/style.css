@@ -656,3 +656,16 @@ body:has(.fintabs) .foot { background: var(--bg); padding-top: 10px; }
 .more > summary::before { content: '▸'; font-size: 11px; }
 .more[open] > summary::before { content: '▾'; }
 .more[open] > summary { margin-bottom: 8px; }
+
+/* 投稿の帯の位置の目安（プレビューに重ねるだけ。書き出しには入らない） */
+.bandg { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
+.pv .bandg canvas { max-width: 100%; }
+.pv.duo .bandg { max-width: calc(50% - 2px); }
+.preview .pv .bandg { width: 100%; }
+.preview .pv.duo .bandg { width: calc(50% - 2px); }
+.preview .pv .bandg canvas { width: 100%; }
+.bandg i { position: absolute; left: 0; right: 0; pointer-events: none; background: rgba(28, 40, 90, .30); }
+.bandg .bg-top { top: 0; border-bottom: 2px dashed rgba(255, 255, 255, .75); }
+.bandg .bg-bot { bottom: 0; border-top: 2px dashed rgba(255, 255, 255, .75); }
+.bandg em { position: absolute; left: 6px; margin-top: 4px; font: 600 11px/1.2 system-ui, sans-serif; font-style: normal; color: #fff; opacity: .85; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); pointer-events: none; }
+.post.off .pv .bandg canvas { opacity: .32; }
