@@ -278,17 +278,24 @@ function baseMatrix(
   const fitW = (k: number) => Math.min(k, (wMax * CW) / Math.max(1, f.x1 - f.x0));
   const top = headTop(a, kind);
   const headH = a.chin - top;
-  if (kind !== 'aori' && a.faceFound && headH > 10) {
+  // 投稿・正方形（fit あり）は、向きによらず「目〜顎先」の長さと顎先の位置でそろえる（頭頂部は髪・ヘアバンドで揺れるため）
+  if (!fit && kind !== 'aori' && a.faceFound && headH > 10) {
     // 頭頂部（の真上の顔の中心）を軸に回転 → 拡大 → 頭頂部を所定の位置へ
     const k = fitW(((L.head * CH) / headH) * adjK);
     const toTop = mul(Rot(level), T(-cx, -top));
     return mul(T(CW / 2, L.top * CH), mul(S(k), toTop));
   }
   const faceH = Math.hypot(f.chin.x - f.eye.x, f.chin.y - f.eye.y);
-  const k = fitW((((kind === 'aori' ? L.faceAori : L.face) * CH) / Math.max(1, faceH)) * adjK);
-  const eyeY = kind === 'aori' ? L.eyeAori : L.eye;
+  const aori = kind === 'aori' && !fit;
+  const k = fitW((((aori ? L.faceAori : L.face) * CH) / Math.max(1, faceH)) * adjK);
+  const eyeY = aori ? L.eyeAori : L.eye;
   const toEye = mul(Rot(level), T(-f.eye.x, -f.eye.y));
   const c = apply(toEye, cx, f.eye.y);
+  if (fit) {
+    // 顎先を同じ高さに（顔の横幅が枠に収まらず小さくしたとき＝あおり・正面でも、顎先の位置はそろう）
+    const ch = apply(toEye, f.chin.x, f.chin.y);
+    return mul(T(CW / 2, (L.eye + L.face) * CH - k * ch.y), mul(S(k), mul(T(-c.x, 0), toEye)));
+  }
   return mul(T(CW / 2, eyeY * CH), mul(S(k), mul(T(-c.x, 0), toEye)));
 }
 
