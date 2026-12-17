@@ -23,6 +23,8 @@ export interface EditorCtx {
   CW: number;
   CH: number;
   rule: Layout;
+  /** 顔を収める範囲（マスの高さに対する比）。投稿 1 枚の上下の帯に隠れない所 */
+  win?: { y: number; h: number } | null;
   /** 寄る部位（部位アップのとき） */
   part?: Part | null;
   blurOn: boolean;
@@ -82,7 +84,7 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
   const k = Math.min(1, 640 / Math.max(ctx.CW * Math.min(ctx.cols, 2), ctx.CH * Math.min(ctx.rows, 2)), 900 / Math.max(ctx.CW * ctx.cols, ctx.CH * ctx.rows));
   const CW = Math.max(40, Math.round(ctx.CW * k));
   const CH = Math.max(40, Math.round(ctx.CH * k));
-  const tf = (w: Which) => cellMatrix(work, w, ctx.angle, layout, CW, CH, ctx.part);
+  const tf = (w: Which) => cellMatrix(work, w, ctx.angle, layout, CW, CH, ctx.part, ctx.win);
   const adj = (w: Which = sel): Adjust => work[w].adj[layout];
   /** いまの選んだ写真の値を覚える（一緒に動かすとき、変わった分を出すため） */
   const was = () => ({ ...adj() });

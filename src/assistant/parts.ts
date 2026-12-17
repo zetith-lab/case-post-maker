@@ -121,7 +121,7 @@ const PLACE: Record<string, Place> = {
   campaign: { use: 'キャンペーン投稿の、縦長の小さな窓 2 つ', where: 'フィード', post: FEED, slots: [[90, 560, 424, 565], [566, 560, 424, 565]] },
   'catalog-pair': { use: '鼻整形カタログの 1 枚目', where: 'フィード', post: FEED, slots: [[27, 540, 1027, 766]] },
   'catalog-rows': { use: '鼻整形カタログの 2 枚目。斜めと横の 2 段', where: 'フィード', post: FEED, slots: [[50, 330, 980, 450], [50, 820, 980, 450]] },
-  'face-pair': { use: '横幅いっぱいの比較。向きごとに 1 ページ', where: 'フィード', post: FEED, slots: [[0, 169, 1080, 1012]] },
+  'face-pair': { use: '横幅いっぱいの比較。向きごとに 1 ページ', where: 'フィード', post: FEED, slots: [[0, 135, 1080, 1080]] },
   'story-lr': { use: '真四角に近い写真を、左右に並べる', where: 'ストーリー', post: STORY, slots: [[0, 700, 540, 520], [540, 700, 540, 520]] },
   'story-tb': { use: '目元のアップを、上下に並べる', where: 'ストーリー', post: STORY, slots: [[0, 420, 1080, 534], [0, 990, 1080, 534]] },
   'part-pair': { use: '部位のアップを、横長の 1 枚で', where: 'フィード', post: FEED, slots: [[0, 405, 1080, 540]] },

@@ -80,11 +80,11 @@ export const BUILTIN_TYPES: readonly CaseType[] = [
     clinics: ['ginza'],
     note: '鼻整形カタログ 2 枚目の写真欄 980×445（約 2.2:1）を測った。斜めと横で 1 枚ずつ',
   }),
-  builtin('face-pair', '顔の比較ペア', 'pair', 1080, 1012, {
+  builtin('face-pair', '顔の比較ペア', 'pair', 1080, 1080, {
     label: CORNER_BL,
     angles: ALL6,
     clinics: ['shinjuku', 'ikebukuro', 'osaka', 'fukuoka'],
-    note: '① の Canva 表紙写真欄と同じ大きさ',
+    note: '正方形 1080×1080。以前の 1080×1012 は投稿ごとの揺れなので、正方形にそろえた',
   }),
   builtin('story-lr', 'ストーリーの左右', 'split', 540, 520, {
     label: BOX,

@@ -648,3 +648,11 @@ body:has(.fintabs) .foot { background: var(--bg); padding-top: 10px; }
 .ed-link { align-self: flex-start; margin-top: 4px; font-size: 13px; }
 .ed-link span { display: inline-flex; align-items: center; gap: 6px; }
 .ed-link span svg { color: var(--ed-ac); }
+
+/* 普段使わない選択肢の折りたたみ（目的・サイズ） */
+.more { margin-top: 10px; }
+.more > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; cursor: pointer; list-style: none; color: var(--mu); font-size: 13.5px; }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary::before { content: '▸'; font-size: 11px; }
+.more[open] > summary::before { content: '▾'; }
+.more[open] > summary { margin-bottom: 8px; }

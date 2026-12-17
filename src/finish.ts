@@ -9,6 +9,7 @@ import {
   renderSide,
   roundRect,
   sideMatrix,
+  mul,
   type LabelStyle,
   type Layout,
   type Mat,
@@ -100,16 +101,16 @@ export const SIZE_PRESETS = [
   { id: 'wide', label: '横長', sub: '1.91:1', w: 1200, h: 628 },
   { id: 'monitor', label: '院内モニター', sub: '16:9', w: 1920, h: 1080 },
   { id: 'line', label: 'LINE', sub: '1:1', w: 1040, h: 1040 },
-  { id: 'canva1', label: 'Canva 表紙写真欄', sub: '', w: 1080, h: 1012 },
-  { id: 'canva2', label: 'Canva 解説写真欄', sub: '1:1', w: 1080, h: 1080 },
 ] as const;
+/** いつも出すサイズ（ほかは「ほかのサイズ」に折りたたむ） */
+export const MAIN_PRESETS = ['ig45', 'ig11'];
 /** 作るものごとに出すプリセット（1枚ずつは小さめの窓も多いので全部＋カスタム） */
 export const PRESETS_FOR: Record<MakeKind, string[]> = {
-  pair: ['ig45', 'ig11', 'canva1', 'canva2', 'story', 'wide', 'monitor', 'line'],
-  singles: ['ig45', 'ig11', 'story', 'line', 'canva2'],
+  pair: ['ig45', 'ig11', 'story', 'wide', 'monitor', 'line'],
+  singles: ['ig45', 'ig11', 'story', 'line'],
   single: ['ig45', 'ig11', 'story', 'wide', 'monitor', 'line'],
   sheet: ['ig45', 'ig11', 'wide', 'monitor', 'story', 'line'],
-  stack: ['ig45', 'ig11', 'canva2', 'story'],
+  stack: ['ig45', 'ig11', 'story'],
   reel: ['story', 'ig45'],
   multi: ['ig45', 'ig11', 'wide', 'story', 'line'],
 };
@@ -121,7 +122,7 @@ export const FONTS = [
 export const COLORS = ['#ffffff', '#e5b567', '#111111', '#c9a77c', '#8a8f98'];
 
 export const DEFAULT_FINISH: FinishSettings = {
-  size: { w: 1080, h: 1012, preset: 'canva1' },
+  size: { w: 1080, h: 1350, preset: 'ig45' },
   labels: true,
   label: { ...DEFAULT_LABEL, shape: 'text', pillColor: 'rgba(20,24,28,.72)' },
   labelWord: 'en',
@@ -152,6 +153,10 @@ export function normalizeFinish(x: Partial<FinishSettings> | undefined): FinishS
   f.doctor = { ...d.doctor, ...x.doctor };
   // 背景「写真のまま」は黒さ 0 と同じ
   if (x.bgLevel === undefined) f.bgLevel = x.bg === 'photo' ? 0 : 100;
+  // 以前の写真欄の大きさ（1080×1012・1080×1080）は、投稿 1 枚の大きさ（縦 1080×1350・正方形）へ
+  const sz = f.size as { w: number; h: number; preset: string };
+  if (sz.preset === 'canva1' || (sz.w === 1080 && sz.h === 1012)) f.size = { w: 1080, h: 1350, preset: 'ig45' };
+  else if (sz.preset === 'canva2') f.size = { w: 1080, h: 1080, preset: 'ig11' };
   return f;
 }
 export const sameFinish = (a: FinishSettings, b: FinishSettings) => JSON.stringify(a) === JSON.stringify(b);
@@ -242,7 +247,7 @@ const extraSeeds = (): Template[] => [
   ),
 ];
 const seed = (): Template[] => [
-  tpl('canva-cover', 'Canva 表紙写真欄', {}, ['pair']),
+  tpl('canva-cover', '表紙', {}, ['pair']),
   tpl('ig-post', 'Instagram 投稿', { size: { w: 1080, h: 1350, preset: 'ig45' } }, ['single', 'sheet']),
   tpl('campaign', 'キャンペーン小窓', { size: { w: 400, h: 500, preset: 'custom' }, labels: false }, ['singles']),
   tpl('monitor', '院内モニター', { size: { w: 1920, h: 1080, preset: 'monitor' } }, []),
@@ -252,7 +257,12 @@ export function loadTemplates(): Template[] {
   try {
     const raw = localStorage.getItem(TKEY);
     if (raw) {
-      const list = (JSON.parse(raw) as Template[]).map((x) => ({ ...x, settings: normalizeFinish(x.settings), defaultFor: x.defaultFor ?? [] }));
+      const list = (JSON.parse(raw) as Template[]).map((x) => ({
+        ...x,
+        name: x.id === 'canva-cover' && x.name === 'Canva 表紙写真欄' ? '表紙' : x.name,
+        settings: normalizeFinish(x.settings),
+        defaultFor: x.defaultFor ?? [],
+      }));
       // 新しく増えた型（2段組みなど）は、まだ無ければ足す
       for (const t of extraSeeds()) {
         if (list.some((x) => x.id === t.id)) continue;
@@ -387,6 +397,18 @@ export function contentSize(f: FinishSettings) {
   const topH = f.heading.band && f.heading.lines.some((l) => l.trim()) ? Math.round(f.size.h * f.heading.bandRatio) : 0;
   return { w: f.size.w, h: f.size.h - bandH - topH, bandH, topH };
 }
+/**
+ * 投稿 1 枚（1080×1350）で書き出すとき、上下の帯に隠れずに見える範囲（測った値: 上から 350〜1185）。
+ * 顔はこの範囲に収める。返すのは写真の範囲の高さに対する比（y = 上端、h = 高さ）。それ以外のサイズは null
+ */
+const POST_VIEW = { top: 350, bottom: 1185 };
+export function viewWindow(f: FinishSettings): { y: number; h: number } | null {
+  if (f.size.w !== 1080 || f.size.h !== 1350) return null;
+  const C = contentSize(f);
+  const y0 = Math.max(0, POST_VIEW.top - C.topH), y1 = Math.min(C.h, POST_VIEW.bottom - C.topH);
+  if (y1 - y0 < C.h * 0.3) return null;
+  return { y: y0 / C.h, h: (y1 - y0) / C.h };
+}
 /** 縦長の枠は表紙の配置ルール（lr）、横長・正方形は上下並びのルール（tb） */
 export const ruleOf = (w: number, h: number): Layout => (w / h < 0.9 ? 'lr' : 'tb');
 
@@ -412,18 +434,22 @@ export function reelInset(f: FinishSettings) {
  * 調整画面に渡す「1マスの大きさ」と配置ルール。
  * part: 2段組みは段（0 = 上・1 = 下）、リール表紙は 0 = 背景の写真・1 = 小さい比較ペア
  */
-export function cellsOf(item: Item, f: FinishSettings, part = 0) {
+export function cellsOf(
+  item: Item,
+  f: FinishSettings,
+  part = 0,
+): { cols: number; rows: number; CW: number; CH: number; rule: Layout; win?: { y: number; h: number } | null } {
   const C = contentSize(f);
   const gap = f.divider.gap;
   switch (item.kind) {
     case 'pair': {
       const lr = item.layout === 'lr';
-      return { cols: lr ? 2 : 1, rows: lr ? 1 : 2, CW: lr ? (C.w - gap) / 2 : C.w, CH: lr ? C.h : (C.h - gap) / 2, rule: item.layout };
+      return { cols: lr ? 2 : 1, rows: lr ? 1 : 2, CW: lr ? (C.w - gap) / 2 : C.w, CH: lr ? C.h : (C.h - gap) / 2, rule: item.layout, win: lr ? viewWindow(f) : null };
     }
     case 'singles':
-      return { cols: 2, rows: 1, CW: C.w, CH: C.h, rule: ruleOf(C.w, C.h) };
+      return { cols: 2, rows: 1, CW: C.w, CH: C.h, rule: ruleOf(C.w, C.h), win: viewWindow(f) };
     case 'single':
-      return { cols: 1, rows: 1, CW: C.w, CH: C.h, rule: ruleOf(C.w, C.h) };
+      return { cols: 1, rows: 1, CW: C.w, CH: C.h, rule: ruleOf(C.w, C.h), win: viewWindow(f) };
     case 'sheet': {
       const CW = (C.w - gap * (item.cols - 1)) / item.cols, CH = (C.h - gap * (item.rows - 1)) / item.rows;
       return { cols: item.cols, rows: item.rows, CW, CH, rule: ruleOf(CW, CH) };
@@ -470,10 +496,15 @@ export function toOptions(f: FinishSettings, b: Base, afterLabel: string): Optio
 
 const scaleM = (m: Mat, k: number): Mat => [m[0] * k, m[1] * k, m[2] * k, m[3] * k, m[4] * k, m[5] * k];
 
-/** cells[0] の顔に重ねる形で、i 番目の写真の変換（手での調整は写真ごとに独立）。part があればその部位に寄る */
-export function cellMatrix(cells: Side[], i: number, angle: Angle, rule: Layout, CW: number, CH: number, part?: Part | null): Mat {
+/**
+ * cells[0] の顔に重ねる形で、i 番目の写真の変換（手での調整は写真ごとに独立）。part があればその部位に寄る。
+ * win があれば、マスの中のその範囲（高さに対する比）を 1 マスとみなして顔を置く（帯に隠れない所に収める）
+ */
+export function cellMatrix(cells: Side[], i: number, angle: Angle, rule: Layout, CW: number, CH: number, part?: Part | null, win?: { y: number; h: number } | null): Mat {
   const p: PairState = { angle, before: cells[0], after: cells[i], part };
-  return sideMatrix(p, i === 0 ? 'before' : 'after', rule, CW, CH, undefined, cells);
+  const which = i === 0 ? 'before' : 'after';
+  if (!win) return sideMatrix(p, which, rule, CW, CH, undefined, cells);
+  return mul([1, 0, 0, 1, 0, win.y * CH], sideMatrix(p, which, rule, CW, win.h * CH, undefined, cells));
 }
 /** cells[0] を基準にした色合わせ（2枚のときは暗い方を、3枚以上は基準以外を基準へ） */
 export function cellXfer(cells: Side[], i: number, strength: number) {
@@ -553,6 +584,7 @@ function drawCells(
   b: Base,
   scale: number,
   arrows: boolean,
+  win?: { y: number; h: number } | null,
 ) {
   const gap = f.divider.gap * scale;
   const cw = Math.round(CW * scale), ch = Math.round(CH * scale);
@@ -561,7 +593,7 @@ function drawCells(
     g.fillRect(x0, y0, cw * cols + gap * (cols - 1), ch * rows + gap * (rows - 1));
   }
   cells.forEach((s, i) => {
-    const M = scaleM(cellMatrix(cells, i, angle, rule, CW, CH, part), scale);
+    const M = scaleM(cellMatrix(cells, i, angle, rule, CW, CH, part, win), scale);
     const cell = renderSide(s, M, cw, ch, cellXfer(cells, i, b.colorMatch), o, labels[i] ?? '', rule);
     g.drawImage(cell, x0 + (i % cols) * (cw + gap), y0 + Math.floor(i / cols) * (ch + gap));
   });
@@ -587,14 +619,14 @@ function renderContent(item: Item, f: FinishSettings, b: Base, scale: number, pa
     case 'pair': {
       const o = noBorder(toOptions(f, b, item.afterLabel));
       const p = item.pair;
-      drawCells(g, 0, 0, [p.before, p.after], [o.beforeLabel ?? 'BEFORE', o.afterLabel], k.cols, k.rows, k.CW, k.CH, k.rule, p.angle, p.part, f, o, b, scale, true);
+      drawCells(g, 0, 0, [p.before, p.after], [o.beforeLabel ?? 'BEFORE', o.afterLabel], k.cols, k.rows, k.CW, k.CH, k.rule, p.angle, p.part, f, o, b, scale, true, k.win);
       return out;
     }
     case 'singles': {
       const o = noBorder(toOptions(f, b, item.afterLabel));
       const cells = [item.pair.before, item.pair.after];
       const i = part === 'after' ? 1 : 0;
-      const M = scaleM(cellMatrix(cells, i, item.pair.angle, k.rule, k.CW, k.CH, item.pair.part), scale);
+      const M = scaleM(cellMatrix(cells, i, item.pair.angle, k.rule, k.CW, k.CH, item.pair.part, k.win), scale);
       const c = renderSide(cells[i], M, W, H, cellXfer(cells, i, b.colorMatch), o, i ? o.afterLabel : o.beforeLabel ?? 'BEFORE', k.rule);
       g.drawImage(c, 0, 0);
       drawGrid(g, 0, 0, 1, 1, W, H, 0, f.border, scale);
@@ -602,7 +634,7 @@ function renderContent(item: Item, f: FinishSettings, b: Base, scale: number, pa
     }
     case 'single': {
       const o = noBorder(toOptions(f, b, item.label));
-      const M = scaleM(cellMatrix([item.side], 0, item.angle, k.rule, k.CW, k.CH), scale);
+      const M = scaleM(cellMatrix([item.side], 0, item.angle, k.rule, k.CW, k.CH, null, k.win), scale);
       g.drawImage(renderSide(item.side, M, W, H, null, o, o.afterLabel, k.rule), 0, 0);
       drawGrid(g, 0, 0, 1, 1, W, H, 0, f.border, scale);
       return out;

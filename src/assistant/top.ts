@@ -13,9 +13,9 @@ import { openPatient } from './patient';
 import { entry, host, loadWork, reset, S, sampleDoc, setEntry, useRoot, type Mode, type Recent } from './state';
 
 const ENT: Record<Mode, [title: string, sub: string, flow: string[]]> = {
-  moriya: ['症例画像', '投稿用の比較ペアや表紙と、投稿の依頼文を作る', ['撮影回', '目的', '写真', '仕上げ', '書き出し・依頼文']],
+  moriya: ['シンプル', '投稿用の比較ペアや表紙と、投稿の依頼文を作る', ['撮影回', '目的', '写真', '仕上げ', '書き出し・依頼文']],
   assistant: ['アシスタント', '院の Canva の写真欄に合う大きさで、写真だけ出す', ['撮影回', '型', '写真', '書き出し・術式名のコピー']],
-  manual: ['カスタマイズ', 'テキスト・図形・ロゴ・ページまで、自分で組む', ['撮影回', 'テキストや図形を置く', '書き出し']],
+  manual: ['カスタム', 'テキスト・図形・ロゴ・ページまで、自分で組む', ['撮影回', 'テキストや図形を置く', '書き出し']],
 };
 let query = '';
 /** 患者を読み込んだら検索の文字を消す（次に TOP を開いたとき、最近の患者と続きからが出るように） */
@@ -46,7 +46,7 @@ const time = (iso: string) => `${host.dateLabel(iso)} ${new Date(iso).toLocaleTi
 function workOf(p: dbx.Patient): { mode: 'moriya' | 'assistant'; at: string; text: string } | null {
   const m = host.moriyaWork(p.path), a = loadWork(p.path);
   if (a && (!m || a.at > m.at)) return { mode: 'assistant', at: a.at, text: `アシスタント・${a.type.name}` };
-  return m && { mode: 'moriya', at: m.at, text: `症例画像・${m.text}` };
+  return m && { mode: 'moriya', at: m.at, text: `シンプル・${m.text}` };
 }
 const resume = (p: dbx.Patient, mode: 'moriya' | 'assistant') => (mode === 'moriya' ? host.go.moriya(p, true) : openPatient(p, 'types', true));
 const open = (p: dbx.Patient) => (entry.mode === 'moriya' ? host.go.moriya(p) : openPatient(p, entry.mode === 'manual' ? 'manual' : 'types'));
@@ -73,7 +73,7 @@ export function showTop(error = '') {
       const r = recent.find((x) => host.moriyaWork(x.p.path));
       const w = r && host.moriyaWork(r.p.path);
       if (!r || !w || !logged) return '';
-      return `<div class="hd"><h3>途中の症例画像</h3><small>${time(w.at)} まで</small></div>
+      return `<div class="hd"><h3>シンプルの続き</h3><small>${time(w.at)} まで</small></div>
         <div class="cont">${w.art.length ? `<div class="six">${w.art.map((x) => `<span class="${x.use ? '' : 'yet'}">${put(x.canvas)}<small>${esc(x.label)}</small></span>`).join('')}</div>` : ''}
         <div class="hd" style="align-items:center"><span><b>${esc(r.p.kana || '—')}</b>　<small class="num">${esc(r.p.karte)}</small><small style="display:block">${esc(w.text)}</small></span><button class="go" data-cont>続きから</button></div></div>`;
     }

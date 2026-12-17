@@ -35,13 +35,13 @@ export const manualReady = !!found;
 
 /** back は、手動の画面を閉じたときに戻る先 */
 export async function startManual(start: Start, back: () => void) {
-  if (!found) return toast('カスタマイズの編集画面は、まだこの版に入っていません');
+  if (!found) return toast('カスタムの編集画面は、まだこの版に入っていません');
   let m: Manual;
   try {
     m = await found();
   } catch (e) {
     console.error(e);
-    return toast('カスタマイズの編集画面を開けませんでした。ネットにつないで、もう一度押してください', { error: true });
+    return toast('カスタムの編集画面を開けませんでした。ネットにつないで、もう一度押してください', { error: true });
   }
   host.setScreen('manual');
   host.app.replaceChildren();

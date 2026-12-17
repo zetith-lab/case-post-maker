@@ -64,7 +64,7 @@ function draw() {
     <div class="two pull ${sheetOpen ? 'open' : ''}"><main class="main"><div class="hd"><span><h1>${esc(type.name)}</h1><small>${placeOf(type).where}。${placeOf(type).use}</small></span><small>${spec(type)}</small></div>${loadLine()}
       <div class="units ${us.length > 2 ? 'n6' : us.length === 2 ? 'n2' : 'n1'}">${us.map(unit).join('')}</div></main>
     <aside class="side"><button class="ic side-x" data-close aria-label="閉じる">${icon('close')}</button>${S.sel ? chosen() : common(us)}<div class="end">${S.sel ? '' : `
-      <button class="ln s" data-manual>${icon('layers', 18)}カスタマイズで続きを編集</button><button class="ln s" data-astype>${icon('star', 18)}この形を型にする</button>`}
+      <button class="ln s" data-manual>${icon('layers', 18)}カスタムで続きを編集</button><button class="ln s" data-astype>${icon('star', 18)}この形を型にする</button>`}
       <button class="go" data-export ${n ? '' : 'disabled'}>${n ? `${n} 枚を書き出す` : '書き出す写真がありません'}</button></div></aside>
     <div class="as-foot"><button class="sub" data-open>${icon('sliders', 18)}設定</button><button class="go" data-export ${n ? '' : 'disabled'}>${n ? `${n} 枚を書き出す` : '書き出す写真がありません'}</button></div></div>`);
   bindLoad(root);

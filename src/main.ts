@@ -827,6 +827,24 @@ function makeSchematic(k: F.MakeKind, f: F.FinishSettings, max: number) {
   return c;
 }
 
+/** サイズの選び方: いつも出すのは縦 1080×1350 と正方形。ほかとカスタムは「ほかのサイズ」に折りたたむ */
+function sizeChips(mk: F.MakeKind) {
+  const chip = (p: (typeof F.SIZE_PRESETS)[number]) =>
+    `<button class="chip ${fin.size.preset === p.id ? 'on' : ''}" data-size="${p.id}">${p.label}<small>${p.w}×${p.h}</small></button>`;
+  const presets = F.SIZE_PRESETS.filter((p) => F.PRESETS_FOR[mk].includes(p.id));
+  const main = presets.filter((p) => F.MAIN_PRESETS.includes(p.id));
+  const rest = presets.filter((p) => !F.MAIN_PRESETS.includes(p.id));
+  const custom = fin.size.preset === 'custom';
+  const open = custom || rest.some((p) => p.id === fin.size.preset);
+  return `<div class="chips wrap">${main.map(chip).join('')}</div>
+    <details class="more"${open ? ' open' : ''}><summary>ほかのサイズ</summary>
+    <div class="chips wrap">${rest.map(chip).join('')}<button class="chip ${custom ? 'on' : ''}" data-size="custom">カスタム</button></div>
+    <div class="wh ${custom ? '' : 'hidden'}"><label>幅<input id="sw" type="number" inputmode="numeric" min="100" max="4000" value="${fin.size.w}"></label>
+    <span>×</span><label>高さ<input id="shh" type="number" inputmode="numeric" min="100" max="4000" value="${fin.size.h}"></label><span class="note">px</span></div></details>`;
+}
+/** いつも出す目的（ほかは「ほかの目的」に折りたたむ） */
+const MAIN_PURPOSES: Purpose[] = ['post', 'single'];
+
 function showMake() {
   setScreen('make');
   const hasB = rounds.some((r) => r.isBefore && r.shots.length);
@@ -863,6 +881,9 @@ function showMake() {
   app.append(who);
   app.append(h(`<h2 class="sect">目的</h2>`));
   const grid = h(`<div class="makes"></div>`);
+  const restOpen = !!makeSel && !MAIN_PURPOSES.includes(makeSel);
+  const more = h(`<details class="more"${restOpen ? ' open' : ''}><summary>ほかの目的</summary><div class="makes"></div></details>`);
+  const restGrid = $('.makes', more);
   PURPOSES.forEach((d) => {
     const k = d.id;
     const on = makeSel === k;
@@ -879,9 +900,9 @@ function showMake() {
       applyClinic(fin);
       showMake();
     };
-    grid.append(b);
+    (MAIN_PURPOSES.includes(k) ? grid : restGrid).append(b);
   });
-  app.append(grid);
+  app.append(grid, more);
 
   // 目的ごとの選択（部位・2段組みの組み方）
   if (makeSel === 'part' || makeSel === 'stack') {
@@ -906,14 +927,9 @@ function showMake() {
   // 画像サイズ（目的を選ぶと出る。顔の大きさはこのサイズを基準に決まる。仕上げでも変えられる）
   if (makeSel) {
     const mk = purposeDef(makeSel).kind;
-    const presets = F.SIZE_PRESETS.filter((p) => F.PRESETS_FOR[mk].includes(p.id));
     const sz = h(`<section class="card makesize"><h2 class="sect">画像サイズ<span class="note">${fin.size.w}×${fin.size.h}${mk === 'singles' ? '（1枚ごと）' : ''}</span></h2>
       <div class="makesize-b"><div class="makesize-pv"></div><div class="makesize-c">
-      <div class="chips wrap">${presets
-        .map((p) => `<button class="chip ${fin.size.preset === p.id ? 'on' : ''}" data-size="${p.id}">${p.label}<small>${p.w}×${p.h}</small></button>`)
-        .join('')}<button class="chip ${fin.size.preset === 'custom' ? 'on' : ''}" data-size="custom">カスタム</button></div>
-      <div class="wh ${fin.size.preset === 'custom' ? '' : 'hidden'}"><label>幅<input id="sw" type="number" inputmode="numeric" min="100" max="4000" value="${fin.size.w}"></label>
-      <span>×</span><label>高さ<input id="shh" type="number" inputmode="numeric" min="100" max="4000" value="${fin.size.h}"></label><span class="note">px</span></div>
+      ${sizeChips(mk)}
       <p class="note">仕上げの画面でも変えられます。</p></div></div></section>`);
     $('.makesize-pv', sz).append(makeSchematic(mk, fin, 150));
     app.append(sz);
@@ -1633,6 +1649,7 @@ function editItem(item: F.Item, back: () => void, part = 0) {
     CW: k.CW,
     CH: k.CH,
     rule: k.rule,
+    win: k.win,
     part: ppart,
     blurOn,
     colorMatch: settings.colorMatch,
@@ -1725,12 +1742,7 @@ async function showFinish() {
   };
   drawPv();
   // ---- 各パネル ----
-  const presets = F.SIZE_PRESETS.filter((p) => F.PRESETS_FOR[kind].includes(p.id));
-  const sizePanel = `<div class="chips wrap">${presets
-    .map((p) => `<button class="chip ${fin.size.preset === p.id ? 'on' : ''}" data-size="${p.id}">${p.label}<small>${p.w}×${p.h}</small></button>`)
-    .join('')}<button class="chip ${fin.size.preset === 'custom' ? 'on' : ''}" data-size="custom">カスタム</button></div>
-    <div class="wh ${fin.size.preset === 'custom' ? '' : 'hidden'}"><label>幅<input id="sw" type="number" inputmode="numeric" min="100" max="4000" value="${fin.size.w}"></label>
-    <span>×</span><label>高さ<input id="shh" type="number" inputmode="numeric" min="100" max="4000" value="${fin.size.h}"></label><span class="note">px</span></div>`;
+  const sizePanel = sizeChips(kind);
   const posL: [LabelPos, string][] = [['auto', '自動'], ['top-left', '左上'], ['top-right', '右上'], ['bottom-left', '左下'], ['bottom-right', '右下']];
   const nowAfter = rounds[afterIdx]?.label || 'AFTER';
   const labelPanel = `<div class="rowx"><span>写真に入れる</span>${toggle('labOn', fin.labels)}</div>

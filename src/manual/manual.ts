@@ -63,7 +63,7 @@ export function openManual(opts: ManualOptions): void {
   const el = h(`<div class="mn">
     <header class="mn-top">
       <button class="mn-txt" data-do="exit">${ic('back', 20)}戻る</button>
-      <div class="mn-title">カスタマイズ<small></small></div>
+      <div class="mn-title">カスタム<small></small></div>
       <div class="mn-tools">
         <button class="mn-ib" data-do="undo" aria-label="取り消す" title="取り消す（⌘Z）">${ic('undo')}</button>
         <button class="mn-ib" data-do="redo" aria-label="やり直す" title="やり直す（⇧⌘Z）">${ic('redo')}</button>
