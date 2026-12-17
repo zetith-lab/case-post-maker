@@ -10,7 +10,7 @@ import { startManual } from './manual-bridge';
 import { esc, num, on, pic, put, view } from './parts';
 import { openManage } from './manage';
 import { openPatient } from './patient';
-import { entry, host, loadSample, loadWork, reset, S, sampleDoc, sampleReady, setEntry, useRoot, type Mode, type Recent } from './state';
+import { entry, host, loadSample, loadWork, reset, roundWord, S, sampleDoc, sampleLabel, sampleReady, setEntry, useRoot, type Mode, type Recent } from './state';
 
 const ENT: Record<Mode, [title: string, sub: string, flow: string[]]> = {
   moriya: ['シンプル', '投稿用の比較ペアや表紙と、投稿の依頼文を作る', ['撮影回', '目的', '写真', '仕上げ', '書き出し・依頼文']],
@@ -30,12 +30,14 @@ function art(m: Mode): string {
   if (!a) {
     let doc = sampleDoc(builtinType(m === 'assistant' ? 'campaign' : 'face-pair')!);
     if (m === 'manual') {
+      // 縦長 1080×1350：上に比較ペア（1080×1080）、下の帯に見出しと経過
       const p = { ...doc.pages[0], h: 1350 };
       doc = updatePage(doc, p.id, { h: p.h, bg: '#f3eee6' });
-      const base = { color: '#4a3f35', align: 'center' as const, x: 60, w: 960 };
+      const base = { align: 'center' as const, x: 60, w: 960 };
       doc = addLayers(doc, p.id, [
-        newLayer('text', p, { ...base, text: '鼻尖形成と小鼻縮小', size: 84, weight: 700, y: 1060, h: 110 }),
-        newLayer('text', p, { ...base, text: '術後 1 か月の経過', size: 48, weight: 400, y: 1195, h: 70 }),
+        newLayer('shape', p, { shape: 'rect', fill: '#b08d57', x: 500, y: 1128, w: 80, h: 4 }),
+        newLayer('text', p, { ...base, text: '症例のご紹介', color: '#3b3129', size: 66, weight: 700, letterSpacing: 6, y: 1150, h: 96 }),
+        newLayer('text', p, { ...base, text: `術前 → ${roundWord(sampleLabel())}`, color: '#8a7663', size: 38, weight: 400, letterSpacing: 2, y: 1254, h: 56 }),
       ]);
     }
     arts.set(m, (a = { doc, pages: m === 'manual' ? 1 : 2 }));

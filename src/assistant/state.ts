@@ -141,6 +141,8 @@ let sample: { before: Shot[]; after: Shot[] } | null = null;
 const SAMPLE_KARTE = '99001';
 let real: { before: Shot[]; after: Shot[]; label: string } | null = null;
 let realLoading = false;
+/** 見本の術後の表記（AFTER 6M など） */
+export const sampleLabel = () => (sampleReady() ? real!.label : 'AFTER 1M');
 /** 見本の写真がそろっているか（ログインしていなければ使わない） */
 export const sampleReady = () => !!real && dbx.isLoggedIn();
 /** 見本の患者の写真を読む（術前と、いちばん新しい術後）。そろったら onReady */
