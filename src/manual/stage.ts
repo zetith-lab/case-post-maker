@@ -195,7 +195,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     return { xs, ys };
   };
   const snap1 = (vals: number[], T: number[]) => {
-    const lim = 6 / z;
+    const lim = 10 / z;
     let best = Infinity, line = 0;
     for (const v of vals) for (const t of T) if (Math.abs(t - v) < Math.abs(best)) (best = t - v), (line = t);
     return Math.abs(best) <= lim ? { d: best, line: [line] } : { d: 0, line: [] as number[] };
@@ -267,9 +267,19 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       const ax = mx - vx, ay = my - vy; // 反対の角（動かさない）
       const len2 = 4 * (vx * vx + vy * vy);
       const min = Math.max(...L.map((l) => 8 / Math.min(l.w, l.h)), 0.02);
+      const T = targets(ed.page, ids);
       begin(e, ids, (x, y) => {
         const px = mx + vx + x - gest!.sx - ax, py = my + vy + y - gest!.sy - ay;
-        const s = Math.max(min, (px * 2 * vx + py * 2 * vy) / len2);
+        let s = Math.max(min, (px * 2 * vx + py * 2 * vy) / len2);
+        guides = { v: [], h: [] };
+        if (!deg) {
+          // 動かしている角を、ページの端・まん中や、ほかのものの端にそろえる（縦横の近い方）
+          const cx = ax + 2 * vx * s, cy = ay + 2 * vy * s;
+          const a = snap1([cx], T.xs), b = snap1([cy], T.ys);
+          const sa = vx ? (cx + a.d - ax) / (2 * vx) : s, sb = vy ? (cy + b.d - ay) / (2 * vy) : s;
+          if (a.line.length && (!b.line.length || Math.abs(a.d) <= Math.abs(b.d))) (s = Math.max(min, sa)), (guides = { v: a.line, h: [] });
+          else if (b.line.length) (s = Math.max(min, sb)), (guides = { v: [], h: b.line });
+        }
         badge = one?.kind === 'text' ? `テキスト ${Math.round(one.size * s)}` : `${Math.round(b.w * s)} × ${Math.round(b.h * s)}`;
         put((l) => scaleAbout(l, s, ax, ay));
       }, { draw });

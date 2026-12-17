@@ -73,11 +73,13 @@ interface PurposeDef {
   kind: F.MakeKind;
   /** 仕上げで出す道具（FIN_TABS の id） */
   tabs: string[];
+  /** そのうち普段使わない道具（「ほかの道具」に折りたたむ） */
+  rare?: string[];
 }
 const PURPOSES: PurposeDef[] = [
-  { id: 'post', label: '投稿の比較ペア', sub: '術前・術後を左右か上下に', kind: 'pair', tabs: ['size', 'label', 'divider', 'logo', 'heading', 'tags', 'bg'] },
-  { id: 'part', label: '部位アップ', sub: '目元・口元・鼻・顎下に寄る', kind: 'pair', tabs: ['size', 'label', 'divider', 'logo', 'bg'] },
-  { id: 'stack', label: '2段組み', sub: '全体＋アップ、または2つの向き', kind: 'stack', tabs: ['size', 'label', 'divider', 'logo', 'heading', 'tags', 'bg'] },
+  { id: 'post', label: '投稿の比較ペア', sub: '術前・術後を左右か上下に', kind: 'pair', tabs: ['size', 'label', 'divider', 'logo', 'heading', 'tags', 'bg'], rare: ['divider', 'logo', 'heading', 'tags'] },
+  { id: 'part', label: '部位アップ', sub: '目元・口元・鼻・顎下に寄る', kind: 'pair', tabs: ['size', 'label', 'divider', 'logo', 'bg'], rare: ['divider', 'logo'] },
+  { id: 'stack', label: '2段組み', sub: '全体＋アップ、または2つの向き', kind: 'stack', tabs: ['size', 'label', 'divider', 'logo', 'heading', 'tags', 'bg'], rare: ['divider', 'logo', 'heading', 'tags'] },
   { id: 'sheet', label: '経過シート', sub: '撮影回ごとの写真を並べる', kind: 'sheet', tabs: ['size', 'label', 'border', 'logo', 'band', 'text', 'bg'] },
   { id: 'reel', label: 'リール表紙・ストーリーズ', sub: '9:16。見出し・医師・小さい比較', kind: 'reel', tabs: ['size', 'label', 'heading', 'doctor', 'logo', 'bg'] },
   { id: 'campaign', label: 'キャンペーン小窓', sub: '大きさをそろえて1枚ずつ', kind: 'singles', tabs: ['size', 'label', 'border', 'bg'] },
@@ -92,6 +94,9 @@ let partSel: Part = 'eyes';
 let stackMode: 'zoom' | 'angles' = 'zoom';
 /** 仕上げで、目的に関係ない道具も出す */
 let allTools = false;
+/** 仕上げの折りたたみを開いているか（描き直しても閉じない） */
+let labelMore = false;
+let rareOpen = false;
 /**
  * 複数症例のストック（アプリを開いている間だけ。写真は端末に保存しない）。
  * 書き出し画面の「ストックに入れる」で、仕上げた比較ペアの写真部分を入れる
@@ -837,7 +842,7 @@ function sizeChips(mk: F.MakeKind) {
   const custom = fin.size.preset === 'custom';
   const open = custom || rest.some((p) => p.id === fin.size.preset);
   return `<div class="chips wrap">${main.map(chip).join('')}</div>
-    <details class="more"${open ? ' open' : ''}><summary>ほかのサイズ</summary>
+    <details class="more"${open ? ' open' : ''}><summary>ほかのサイズ（${rest.map((p) => p.label.replace(/\s.*$/, '')).join('・')}・カスタム）</summary>
     <div class="chips wrap">${rest.map(chip).join('')}<button class="chip ${custom ? 'on' : ''}" data-size="custom">カスタム</button></div>
     <div class="wh ${custom ? '' : 'hidden'}"><label>幅<input id="sw" type="number" inputmode="numeric" min="100" max="4000" value="${fin.size.w}"></label>
     <span>×</span><label>高さ<input id="shh" type="number" inputmode="numeric" min="100" max="4000" value="${fin.size.h}"></label><span class="note">px</span></div></details>`;
@@ -882,7 +887,7 @@ function showMake() {
   app.append(h(`<h2 class="sect">目的</h2>`));
   const grid = h(`<div class="makes"></div>`);
   const restOpen = !!makeSel && !MAIN_PURPOSES.includes(makeSel);
-  const more = h(`<details class="more"${restOpen ? ' open' : ''}><summary>ほかの目的</summary><div class="makes"></div></details>`);
+  const more = h(`<details class="more"${restOpen ? ' open' : ''}><summary>ほかの目的（${PURPOSES.filter((d) => !MAIN_PURPOSES.includes(d.id)).map((d) => d.label).join('・')}）</summary><div class="makes"></div></details>`);
   const restGrid = $('.makes', more);
   PURPOSES.forEach((d) => {
     const k = d.id;
@@ -1653,6 +1658,8 @@ function editItem(item: F.Item, back: () => void, part = 0) {
   openEditor(app, {
     title,
     sub: `${purposeDef(purpose).label} · ${fin.size.w}×${fin.size.h}`,
+    // ① は位置・大きさ・傾きだけを出し、ほかは折りたたむ
+    fold: ['eye', 'color', 'onion', 'auto'],
     angle,
     cells,
     labels,
@@ -1757,15 +1764,17 @@ async function showFinish() {
   const sizePanel = sizeChips(kind);
   const posL: [LabelPos, string][] = [['auto', '自動'], ['top-left', '左上'], ['top-right', '右上'], ['bottom-left', '左下'], ['bottom-right', '右下']];
   const nowAfter = rounds[afterIdx]?.label || 'AFTER';
+  const labelOpen = labelMore;
   const labelPanel = `<div class="rowx"><span>写真に入れる</span>${toggle('labOn', fin.labels)}</div>
+    <label class="slrow">${icon('text', 16)}<span>大きさ</span><input type="range" id="labSize" min="0.5" max="2" step="0.05" value="${fin.label.scale}"><small>${Math.round(fin.label.scale * 100)}%</small></label>
+    ${F.viewWindow(fin) ? `<div class="sublab">下の高さ（投稿の帯に合わせる）</div><div class="chips"><button class="chip ${fin.label.edge !== 'photo' ? 'on' : ''}" data-ledge="band">帯の上</button><button class="chip ${fin.label.edge === 'photo' ? 'on' : ''}" data-ledge="photo">写真の下端</button></div>` : ''}
+    <details class="more" id="labMore"${labelOpen ? ' open' : ''}><summary>言葉・形・色・位置・書体</summary><div class="morein">
     <div class="chips wrap">${F.LABEL_WORDS.map((w) => `<button class="chip ${fin.labelWord === w.id ? 'on' : ''}" data-lw="${w.id}">${esc(F.wordOf(w.id, 'BEFORE') + ' / ' + F.wordOf(w.id, nowAfter))}</button>`).join('')}</div>
     <div class="chips"><button class="chip ${fin.label.shape !== 'pill' ? 'on' : ''}" data-lshape="text">文字だけ</button><button class="chip ${fin.label.shape === 'pill' ? 'on' : ''}" data-lshape="pill">文字の背景（角丸）</button></div>
     ${fin.label.shape === 'pill' ? `<div class="sublab">文字の背景の色</div>${swatches(fin.label.pillColor ?? '#111111', 'data-pillc')}` : ''}
-    <label class="slrow">${icon('text', 16)}<span>大きさ</span><input type="range" id="labSize" min="0.5" max="2" step="0.05" value="${fin.label.scale}"><small>${Math.round(fin.label.scale * 100)}%</small></label>
     ${swatches(fin.label.color, 'data-labc')}
     <div class="chips wrap">${posL.map(([v, t]) => `<button class="chip ${fin.label.position === v ? 'on' : ''}" data-labp="${v}">${t}</button>`).join('')}</div>
-    ${F.viewWindow(fin) ? `<div class="sublab">下の高さ（投稿の帯に合わせる）</div><div class="chips"><button class="chip ${fin.label.edge !== 'photo' ? 'on' : ''}" data-ledge="band">帯の上</button><button class="chip ${fin.label.edge === 'photo' ? 'on' : ''}" data-ledge="photo">写真の下端</button></div>` : ''}
-    <div class="chips">${F.FONTS.map((f) => `<button class="chip ${fin.label.font === f.css ? 'on' : ''}" data-font="${f.id}" style="font-family:${f.css.replace(/"/g, '&quot;')}">${f.label}</button>`).join('')}</div>`;
+    <div class="chips">${F.FONTS.map((f) => `<button class="chip ${fin.label.font === f.css ? 'on' : ''}" data-font="${f.id}" style="font-family:${f.css.replace(/"/g, '&quot;')}">${f.label}</button>`).join('')}</div></div></details>`;
   const borderPanel = `<label class="slrow">${icon('frame', 16)}<span>太さ</span><input type="range" id="bw" min="0" max="40" step="1" value="${fin.border.width}"><small>${fin.border.width}px</small></label>
     ${swatches(fin.border.color, 'data-bc')}`;
   const anyLogo = Object.values(logoOk).some(Boolean);
@@ -1854,12 +1863,18 @@ async function showFinish() {
   };
   // 目的に要る道具だけ出す（「すべての道具」で全部）
   const want = purposeDef(purpose).tabs;
-  const tabs = FIN_TABS.filter(([id]) => allTools || want.includes(id));
-  if (!tabs.some(([id]) => id === finTab)) finTab = tabs[0][0];
+  // 普段使わない道具は「ほかの道具」に折りたたむ（下のタブにも出さない）
+  const rare = purposeDef(purpose).rare ?? [];
+  const tabs = FIN_TABS.filter(([id]) => (allTools || want.includes(id)) && !rare.includes(id));
+  const rareTabs = FIN_TABS.filter(([id]) => (allTools || want.includes(id)) && rare.includes(id));
+  if (!tabs.some(([id]) => id === finTab) && !rareTabs.some(([id]) => id === finTab)) finTab = tabs[0][0];
   const side = h(`<div class="finside"></div>`);
-  tabs.forEach(([id, ic, lab]) =>
-    side.append(h(`<section class="finp ${finTab === id ? 'on' : ''}" data-p="${id}"><h3 class="finp-h">${icon(ic, 16)}${lab}</h3>${panels[id]}</section>`)),
-  );
+  const sec = ([id, ic, lab]: [string, string, string]) => `<section class="finp ${finTab === id ? 'on' : ''}" data-p="${id}"><h3 class="finp-h">${icon(ic, 16)}${lab}</h3>${panels[id]}</section>`;
+  tabs.forEach((t) => side.append(h(sec(t))));
+  if (rareTabs.length)
+    side.append(
+      h(`<details class="more finmore" id="finMore"${rareOpen || rareTabs.some(([id]) => id === finTab) ? ' open' : ''}><summary>ほかの道具（${rareTabs.map(([, , l]) => l).join('・')}）</summary>${rareTabs.map(sec).join('')}</details>`),
+    );
   side.append(
     h(`<button class="chip alltools" id="allTools" aria-pressed="${allTools}">${icon('grid', 16)}${allTools ? `「${esc(purposeDef(purpose).label)}」の道具だけにする` : 'すべての道具を出す'}</button>`),
   );
@@ -1890,6 +1905,8 @@ async function showFinish() {
     requestAnimationFrame(more);
   }
   $$<HTMLElement>('.finp').forEach((p) => p.addEventListener('pointerdown', () => (finTab = p.dataset.p!)));
+  document.querySelector<HTMLDetailsElement>('#labMore')?.addEventListener('toggle', (e) => (labelMore = (e.target as HTMLDetailsElement).open));
+  document.querySelector<HTMLDetailsElement>('#finMore')?.addEventListener('toggle', (e) => (rareOpen = (e.target as HTMLDetailsElement).open));
   const bindColor = (attr: string, set: (c: string) => void) => {
     $$<HTMLButtonElement>(`[${attr}]`).forEach((b) => (b.onclick = () => (set(b.getAttribute(attr)!), update())));
     $$<HTMLInputElement>(`[${attr}-in]`).forEach((i) => (i.onchange = () => (set(i.value), update())));

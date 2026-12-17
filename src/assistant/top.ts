@@ -28,13 +28,17 @@ function art(m: Mode): string {
   if (!sampleReady()) return '';
   let a = arts.get(m);
   if (!a) {
-    let doc = sampleDoc(builtinType(m === 'assistant' ? 'campaign' : 'face-pair')!);
+    // 見本はどれも正面
+    const t = builtinType(m === 'assistant' ? 'campaign' : 'face-pair')!;
+    let doc = sampleDoc(m === 'moriya' ? t : { ...t, angles: ['front'] });
     if (m === 'manual') {
       // 縦長 1080×1350：上に比較ペア（1080×1080）、下の帯に見出しと経過
       const p = { ...doc.pages[0], h: 1350 };
-      doc = updatePage(doc, p.id, { h: p.h, bg: '#f3eee6' });
+      // 背景は黒（写真の左右に余白が出ても目立たない）。下の帯だけクリーム色
+      doc = updatePage(doc, p.id, { h: p.h, bg: '#000000' });
       const base = { align: 'center' as const, x: 60, w: 960 };
       doc = addLayers(doc, p.id, [
+        newLayer('shape', p, { shape: 'rect', fill: '#f3eee6', x: 0, y: 1080, w: 1080, h: 270 }),
         newLayer('shape', p, { shape: 'rect', fill: '#b08d57', x: 500, y: 1128, w: 80, h: 4 }),
         newLayer('text', p, { ...base, text: '症例のご紹介', color: '#3b3129', size: 66, weight: 700, letterSpacing: 6, y: 1150, h: 96 }),
         newLayer('text', p, { ...base, text: `術前 → ${roundWord(sampleLabel())}`, color: '#8a7663', size: 38, weight: 400, letterSpacing: 2, y: 1254, h: 56 }),

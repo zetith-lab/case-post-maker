@@ -651,11 +651,22 @@ body:has(.fintabs) .foot { background: var(--bg); padding-top: 10px; }
 
 /* 普段使わない選択肢の折りたたみ（目的・サイズ） */
 .more { margin-top: 10px; }
-.more > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; cursor: pointer; list-style: none; color: var(--mu); font-size: 13.5px; }
+/* 折りたたみ：ボタンだと分かる形（左に＋、右に「開く」） */
+.more > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; cursor: pointer; list-style: none; color: var(--fg); font-size: 14px; background: var(--sf2); border-radius: 10px; }
 .more > summary::-webkit-details-marker { display: none; }
-.more > summary::before { content: '▸'; font-size: 11px; }
-.more[open] > summary::before { content: '▾'; }
-.more[open] > summary { margin-bottom: 8px; }
+.more > summary::before { content: '＋'; color: var(--ac); font-weight: 700; }
+.more > summary::after { content: '開く'; margin-left: auto; color: var(--mu); font-size: 12.5px; }
+.more[open] > summary::before { content: '－'; }
+.more[open] > summary::after { content: '閉じる'; }
+.more[open] > summary { margin-bottom: 10px; }
+.morein { display: grid; gap: 12px; }
+.finmore .finp { display: grid; }
+.finmore .finp-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; color: var(--mu); }
+.ed-more > summary { white-space: nowrap; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; margin: 12px 0 4px; cursor: pointer; list-style: none; color: var(--fg); font-size: 14px; background: var(--ed-sf2, #2d3036); border-radius: 10px; }
+.ed-more > summary::-webkit-details-marker { display: none; }
+.ed-more > summary::before { content: '＋'; color: var(--ed-ac, #e5b567); font-weight: 700; }
+.ed-more[open] > summary::before { content: '－'; }
+.ed-more > summary small { margin-left: auto; color: var(--mu); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 投稿の帯の位置の目安（プレビューに重ねるだけ。書き出しには入らない） */
 .bandg { position: relative; display: inline-block; max-width: 100%; line-height: 0; }

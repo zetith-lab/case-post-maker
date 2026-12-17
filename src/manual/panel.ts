@@ -124,16 +124,22 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
         ? [['left', '上'], ['center', '中央'], ['right', '下'], ['justify', '両端']]
         : [['left', ic('tl', 18), '左そろえ'], ['center', ic('tc', 18), '中央そろえ'], ['right', ic('tr', 18), '右そろえ'], ['justify', ic('tj', 18), '両端そろえ']])}
       ${seg('向き', 'vertical', l.vertical, [[false, '横書き'], [true, '縦書き']])}
-      ${seg('行の頭', 'bullet', l.bullet, [['none', 'なし'], ['check', '✓'], ['dot', '・']])}`) +
+      ${seg('行の頭', 'bullet', l.bullet, [['none', 'なし'], ['check', '✓'], ['dot', '・']])}
+      ${tgl('縁取り（文字の線）', 'stroke', !!l.stroke)}${l.stroke ? colors('縁の色', 'stroke.color', l.stroke.color) + slider('縁の太さ', 'stroke.width', l.stroke.width, 1, 40) : ''}`) +
       sec('band', '後ろの帯', `${tgl('帯を付ける', 'band', !!l.band)}${l.band ? colors('帯の色', 'band.color', l.band.color) + slider('余白', 'band.padding', l.band.padding, 0, 120) + slider('角の丸み', 'band.radius', l.band.radius, 0, 120) : ''}`, !!l.band) +
       sec('text2', '詳しく', `
         ${slider('行の間隔', 'lineHeight', l.lineHeight, 0.8, 3, 0.05)}
         ${slider('文字の間隔', 'letterSpacing', l.letterSpacing, -10, 60)}
-        ${tgl('縁取り', 'stroke', !!l.stroke)}${l.stroke ? colors('縁の色', 'stroke.color', l.stroke.color) + slider('縁の太さ', 'stroke.width', l.stroke.width, 1, 40) : ''}
         ${n === 1 && lines.length > 1 ? `<p class="mn-sub">行ごとの色</p>${lines.map((t, i) => colors(esc(t.slice(0, 5) || `${i + 1} 行目`), `lineColors.${i}`, l.lineColors?.[i] ?? null, '文字の色と同じ')).join('')}` : ''}`, false)
     );
   };
 
+  /** 写真の枠がその形か（丸 = 正方形で角が半分まで丸い） */
+  const frameIs = (l: PhotoLayer, k: string): boolean => {
+    if (k === 'circle') return Math.abs(l.w - l.h) < 1 && l.radius >= l.w / 2 - 1;
+    const [a, b] = k.split('/').map(Number);
+    return Math.abs(l.w / l.h - a / b) < 0.01 && !frameIs(l, 'circle');
+  };
   const photoUi = (l: PhotoLayer, n: number) => {
     const shot = ed.shots.find((s) => s.id === l.shotId);
     const pair = !!l.pairId;
@@ -154,7 +160,11 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
         <div class="mn-row"><span>位置</span><div class="mn-pos">${(['tl', 'tc', 'tr', 'bl', 'bc', 'br'] as const).map((p) => `<button class="${l.label!.pos === p ? 'on' : ''}" data-set="label.pos" data-v='"${p}"' aria-label="${{ tl: '左上', tc: '上の中央', tr: '右上', bl: '左下', bc: '下の中央', br: '右下' }[p]}"></button>`).join('')}</div></div>
         ${slider('大きさ', 'label.size', l.label.size, 1.5, 10, 0.1, 1, '%')}${colors('文字の色', 'label.color', l.label.color)}${l.label.style !== 'corner' ? colors('帯の色', 'label.bandColor', l.label.bandColor ?? '#111111') : ''}
         ${n === 1 ? `<div class="mn-chips">${act('freeLabel', 'text', '時期ラベルを普通のテキストにして、自由に動かす', 'テキストとして切り離す')}</div>` : ''}` : ''}`, false) +
-      sec('frame', '枠', `${slider('角の丸み', 'radius', l.radius, 0, 200)}${tgl('枠線を付ける', 'border', !!l.border)}${l.border ? colors('線の色', 'border.color', l.border.color) + slider('線の太さ', 'border.width', l.border.width, 1, 40) : ''}`, false) +
+      sec('frame', '枠の形・枠線', `
+        <div class="mn-row"><span>形</span><div class="mn-chips">${[['4/5', '4:5'], ['1/1', '1:1'], ['3/4', '3:4'], ['9/16', '9:16'], ['16/9', '16:9'], ['circle', '丸']]
+          .map(([k, t]) => `<button class="mn-chip s ${frameIs(l, k) ? 'on' : ''}" data-a="ar:${k}" aria-label="枠の形を${t}にする">${t}</button>`).join('')}</div></div>
+        <p class="mn-note">四辺のつまみを動かすと、好きな縦横比にできます。</p>
+        ${slider('角の丸み', 'radius', l.radius, 0, Math.ceil(Math.min(l.w, l.h) / 2))}${tgl('枠線を付ける', 'border', !!l.border)}${l.border ? colors('線の色', 'border.color', l.border.color) + slider('線の太さ', 'border.width', l.border.width, 1, 40) : ''}`) +
       sec('photo2', `詳しく${toneUsed(l) ? '<em>調整あり</em>' : ''}`, `
         ${pair ? slider('前後の色をそろえる', 'colorMatch', l.colorMatch, 0, 100, 1, 100, '%') : ''}
         <p class="mn-sub">明るさ・色味</p><p class="mn-note">初めは調整なしです。${pair ? '術前・術後には同じ値がかかります。' : ''}使った作品は、書き出す前に一度だけ確認が出ます。</p>
@@ -431,6 +441,16 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     }
     const S = ed.selected;
     const one = S[0];
+    if (d.a?.startsWith('ar:')) {
+      // 写真の枠の形を変える（幅はそのまま、まん中を動かさない）。丸は正方形にして角を半分まで丸める
+      const k = d.a.slice(3);
+      const r = k === 'circle' ? 1 : Number(k.split('/')[0]) / Number(k.split('/')[1]);
+      return ed.editSel((l) => {
+        if (l.kind !== 'photo') return l;
+        const w = k === 'circle' ? Math.min(l.w, l.h) : l.w, hh = w / r;
+        return { ...l, w, h: hh, x: l.x + (l.w - w) / 2, y: l.y + (l.h - hh) / 2, radius: k === 'circle' ? w / 2 : l.radius >= Math.min(l.w, l.h) / 2 - 1 ? 0 : l.radius };
+      });
+    }
     switch (d.a) {
       case 'dup': return hook.duplicate();
       case 'del': return hook.remove();
