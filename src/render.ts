@@ -37,6 +37,11 @@ export const LAYOUT: Record<
  */
 export type Fit = Pick<(typeof LAYOUT)['lr'], 'head' | 'top' | 'face' | 'eye' | 'faceAori' | 'eyeAori'>;
 export const POST_FIT: Fit = { head: 1.0, top: -0.05, face: 0.49, eye: 0.46, faceAori: 0.42, eyeAori: 0.42 };
+/**
+ * 正方形（1080×1080）は上下に帯が付かない前提。顔の大きさ（px）は縦長の投稿とそろえ（頭頂部〜顎先 ≒ 830px = 高さの 77%）、
+ * 顎先を高さの 92% に置いて、下端の時期ラベルに顔がかからないようにする。割合は写真の範囲の高さに対するもの
+ */
+export const SQUARE_FIT: Fit = { head: 0.77, top: 0.15, face: 0.38, eye: 0.54, faceAori: 0.325, eyeAori: 0.5 };
 
 /** 向きごとの顔の大きさの補正（1 = そのまま）。あとで設定画面から変えられるようにする */
 export type Kind = 'front' | 'oblique' | 'profile' | 'aori';

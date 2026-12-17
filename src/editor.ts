@@ -24,7 +24,7 @@ export interface EditorCtx {
   CH: number;
   rule: Layout;
   /** 顔を収める範囲（マスの高さに対する比）。投稿 1 枚の上下の帯に隠れない所 */
-  win?: { y: number; h: number } | null;
+  win?: import('./finish').Win | null;
   /** 寄る部位（部位アップのとき） */
   part?: Part | null;
   blurOn: boolean;
