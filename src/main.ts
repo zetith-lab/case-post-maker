@@ -18,6 +18,7 @@ import * as MS from './master';
 import * as RS from './resume';
 import * as PF from './profile';
 import * as AS from './assistant';
+import { backBtn as backBtnUi } from './ui/back';
 import { feedbackBtn, flushFeedback, openFeedback } from './feedback';
 
 const BASE = import.meta.env.BASE_URL;
@@ -149,7 +150,7 @@ const prog = (n: number) =>
   ).join('')}<span>${STEPS[n]}</span></div>`;
 const topBar = (left: string, title: string, right = '') =>
   `<header class="top"><div class="top-l">${left}</div><div class="title">${title}</div><div class="top-r">${right}${feedbackBtn()}</div></header>`;
-const backBtn = (label = '戻る') => `<button class="ib" id="back" aria-label="${label}">${icon('back', 24)}</button>`;
+const backBtn = (label = '戻る') => backBtnUi({ label, attrs: 'id="back"' });
 const alertBox = (msg: string) => `<p class="alert">${icon('warn', 18)}<span>${esc(msg)}</span></p>`;
 /**
  * 画面を切り替える。同じ画面の描き直し（設定を変えたときなど）はスクロール位置を保つ。
@@ -1240,7 +1241,7 @@ function showSuggest() {
 function viewShots(list: Shot[], start: number, o: { cur: Shot; title: string; ref?: { shot: Shot; label: string }; onPick: (s: Shot) => void }) {
   let i = start;
   const ov = h(`<div class="overlay viewer" role="dialog" aria-label="${o.title}の候補を大きく見る">
-    <div class="vw-top"><button class="ib" data-v="close" aria-label="候補の一覧に戻る">${icon('left')}</button><b class="vw-t"></b><span class="note vw-n"></span></div>
+    <div class="vw-top">${backBtnUi({ label: '候補の一覧に戻る', attrs: 'data-v="close"' })}<b class="vw-t"></b><span class="note vw-n"></span></div>
     <div class="vw-stage">${o.ref ? '<figure class="vw-ref"><figcaption></figcaption></figure>' : ''}<figure class="vw-cand"><figcaption></figcaption></figure></div>
     <div class="vw-foot">
       <button class="btn ghost" data-v="prev" aria-label="前の候補">${icon('left', 18)}前</button>
@@ -3045,6 +3046,8 @@ if (import.meta.env.DEV) {
     },
     as: () => AS.state,
     top: () => showTop(),
+    /** 画面の確認用：戻るボタンの位置をそろえて見るため */
+    screens: { local: () => showLocal(), profiles: () => showProfiles(), templates: () => showTemplates() },
   };
 }
 
