@@ -4,6 +4,7 @@
  * 写真は shotId で参照し、描くたびに ctx から受け取る。小さい画像・ロゴは images.ts の置き場から補う
  * （書き出す側は `manualCtx(ctx)` で包んだ ctx を使い、先に `prepareImages(doc)` を待つ）。
  */
+import { backBtn } from '../ui/back';
 import './manual.css';
 import type { Doc, Layer, Page, PhotoLayer, RenderCtx, TextLayer } from '../doc/types';
 import { FONTS, LOGO_SHAPES } from '../finish';
@@ -62,7 +63,7 @@ export function openManual(opts: ManualOptions): void {
 
   const el = h(`<div class="mn">
     <header class="mn-top">
-      <button class="mn-txt" data-do="exit">${ic('back', 20)}戻る</button>
+      ${backBtn({ attrs: 'data-do="exit"' })}
       <div class="mn-title">カスタム<small></small></div>
       <div class="mn-tools">
         <button class="mn-ib" data-do="undo" aria-label="取り消す" title="取り消す（⌘Z）">${ic('undo')}</button>

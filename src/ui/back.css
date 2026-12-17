@@ -1,0 +1,8 @@
+/* 戻るボタンと上のバーの寸法（全画面で共通）。ここを変えれば全部そろって動く */
+:root { --hd-h: 56px; --hd-x: 10px; --bk: 44px; }
+
+/* ボタンは 44px の正方形。バーの左端から --hd-x、バーの中で上下中央 */
+.bk { flex: none; width: var(--bk); height: var(--bk); padding: 0; border: 0; border-radius: 12px; background: none;
+  display: inline-grid; place-items: center; color: var(--fg, #f1eee8); }
+.bk:disabled { opacity: .3; }
+.mn .bk { color: var(--m-mu); }
