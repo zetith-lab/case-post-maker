@@ -32,7 +32,7 @@ export function release() {
 }
 
 /** 端末の写真から作る：選び終わったあとの行き先（② は型、③ は手動） */
-export const LOCAL_NEXT = { moriya: '目的を選ぶ', assistant: '型を選ぶ', manual: 'カスタマイズで組む' } as const;
+export const LOCAL_NEXT = { moriya: '目的を選ぶ', assistant: '型を選ぶ', manual: 'カスタムで組む' } as const;
 export function openLocal(rounds: Round[], back: () => void) {
   useRoot();
   // 戻って何も変えずに進んだときは、選んだ型・写真・調整を残す
