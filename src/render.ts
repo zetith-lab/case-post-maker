@@ -385,12 +385,19 @@ function edgeShift(list: { a: Analysis; M: Mat }[], CW: number): number {
  * 顔ランドマークが取れない（横顔など）ときの術後の置き方: 「目の中心〜顎先」の長さを術前とそろえ、目の位置を重ねる。
  * それぞれ頭の高さで大きさを決めると、ヘアバンドや髪型で頭頂部がずれて大きさが違って見えるため。取れなければ null
  */
-function matchFace(a: Analysis, b: Analysis, base: Mat): Mat | null {
+function matchFace(a: Analysis, b: Analysis, base: Mat, kind: Kind): Mat | null {
   const fa = faceFrame(a), fb = faceFrame(b);
   if (!fa || !fb) return null;
   const la = Math.hypot(fa.chin.x - fa.eye.x, fa.chin.y - fa.eye.y), lb = Math.hypot(fb.chin.x - fb.eye.x, fb.chin.y - fb.eye.y);
   if (la < 10 || lb < 10) return null;
-  const k = (scaleOf(base) * lb) / la;
+  // 横顔などは目の位置の検出がずれやすいので、目〜顎先・頭の高さ・顔の幅の比のまん中を使う（1 つが外れても大きさが狂わない）
+  const ratios = [lb / la];
+  const ha = a.chin - headTop(a, kind), hb = b.chin - headTop(b, kind);
+  if (ha > 10 && hb > 10) ratios.push(hb / ha);
+  if (a.box.w > 10 && b.box.w > 10) ratios.push(b.box.w / a.box.w);
+  ratios.sort((x, y) => x - y);
+  const r = ratios.length === 2 ? Math.sqrt(ratios[0] * ratios[1]) : ratios[Math.floor(ratios.length / 2)];
+  const k = scaleOf(base) * r;
   const t = apply(base, fb.eye.x, fb.eye.y);
   return [k, 0, 0, k, t.x - k * fa.eye.x, t.y - k * fa.eye.y];
 }
@@ -414,7 +421,7 @@ export function sideMatrix(
     if (a === b) return base;
     const al = alignMatrix(a, b);
     if (al) return mul(base, al);
-    return (p.part ? null : matchFace(a, b, base)) ?? solo(a);
+    return (p.part ? null : matchFace(a, b, base, kindOf(p.angle) as Kind)) ?? solo(a);
   };
   const me = p[which];
   const M = which === 'before' ? base : auto(me.shot.a);
