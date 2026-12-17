@@ -371,6 +371,20 @@ function edgeShift(list: { a: Analysis; M: Mat }[], CW: number): number {
   return Math.max(-EDGE_SHIFT * CW, Math.min(EDGE_SHIFT * CW, dx));
 }
 
+/**
+ * 顔ランドマークが取れない（横顔など）ときの術後の置き方: 「目の中心〜顎先」の長さを術前とそろえ、目の位置を重ねる。
+ * それぞれ頭の高さで大きさを決めると、ヘアバンドや髪型で頭頂部がずれて大きさが違って見えるため。取れなければ null
+ */
+function matchFace(a: Analysis, b: Analysis, base: Mat): Mat | null {
+  const fa = faceFrame(a), fb = faceFrame(b);
+  if (!fa || !fb) return null;
+  const la = Math.hypot(fa.chin.x - fa.eye.x, fa.chin.y - fa.eye.y), lb = Math.hypot(fb.chin.x - fb.eye.x, fb.chin.y - fb.eye.y);
+  if (la < 10 || lb < 10) return null;
+  const k = (scaleOf(base) * lb) / la;
+  const t = apply(base, fb.eye.x, fb.eye.y);
+  return [k, 0, 0, k, t.x - k * fa.eye.x, t.y - k * fa.eye.y];
+}
+
 /** group: 並べる写真全部（3 枚以上の経過シートなど）。省略時は術前・術後の 2 枚 */
 export function sideMatrix(
   p: PairState,
@@ -389,7 +403,8 @@ export function sideMatrix(
   const auto = (a: Analysis): Mat => {
     if (a === b) return base;
     const al = alignMatrix(a, b);
-    return al ? mul(base, al) : solo(a);
+    if (al) return mul(base, al);
+    return (p.part ? null : matchFace(a, b, base)) ?? solo(a);
   };
   const me = p[which];
   const M = which === 'before' ? base : auto(me.shot.a);
