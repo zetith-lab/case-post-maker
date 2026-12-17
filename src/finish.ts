@@ -18,6 +18,8 @@ import {
   type PairState,
   type Side,
   POST_FIT,
+  SQUARE_FIT,
+  type Fit,
 } from './render';
 
 export type MakeKind = 'pair' | 'singles' | 'single' | 'sheet' | 'stack' | 'reel' | 'multi';
@@ -404,6 +406,14 @@ export const POST_VIEW = { top: 350, bottom: 1185 };
  * 投稿 1 枚（1080×1350）で書き出すとき、上下の帯に隠れずに見える範囲（測った値: 上から 350〜1185）。
  * 顔はこの範囲に収める。返すのは写真の範囲の高さに対する比（y = 上端、h = 高さ）。それ以外のサイズは null
  */
+/** 顔を置く範囲と大きさ。1080×1350 は帯に隠れない範囲に投稿の大きさで、正方形は帯なしで全体に。それ以外は null（いつもの配置） */
+export type Win = { y: number; h: number; fit?: Fit };
+export function placeWindow(f: FinishSettings): Win | null {
+  const v = viewWindow(f);
+  if (v) return v;
+  if (f.size.w === 1080 && f.size.h === 1080) return { y: 0, h: 1, fit: SQUARE_FIT };
+  return null;
+}
 export function viewWindow(f: FinishSettings): { y: number; h: number } | null {
   if (f.size.w !== 1080 || f.size.h !== 1350) return null;
   const C = contentSize(f);
@@ -440,18 +450,18 @@ export function cellsOf(
   item: Item,
   f: FinishSettings,
   part = 0,
-): { cols: number; rows: number; CW: number; CH: number; rule: Layout; win?: { y: number; h: number } | null } {
+): { cols: number; rows: number; CW: number; CH: number; rule: Layout; win?: Win | null } {
   const C = contentSize(f);
   const gap = f.divider.gap;
   switch (item.kind) {
     case 'pair': {
       const lr = item.layout === 'lr';
-      return { cols: lr ? 2 : 1, rows: lr ? 1 : 2, CW: lr ? (C.w - gap) / 2 : C.w, CH: lr ? C.h : (C.h - gap) / 2, rule: item.layout, win: lr ? viewWindow(f) : null };
+      return { cols: lr ? 2 : 1, rows: lr ? 1 : 2, CW: lr ? (C.w - gap) / 2 : C.w, CH: lr ? C.h : (C.h - gap) / 2, rule: item.layout, win: lr ? placeWindow(f) : null };
     }
     case 'singles':
-      return { cols: 2, rows: 1, CW: C.w, CH: C.h, rule: ruleOf(C.w, C.h), win: viewWindow(f) };
+      return { cols: 2, rows: 1, CW: C.w, CH: C.h, rule: ruleOf(C.w, C.h), win: placeWindow(f) };
     case 'single':
-      return { cols: 1, rows: 1, CW: C.w, CH: C.h, rule: ruleOf(C.w, C.h), win: viewWindow(f) };
+      return { cols: 1, rows: 1, CW: C.w, CH: C.h, rule: ruleOf(C.w, C.h), win: placeWindow(f) };
     case 'sheet': {
       const CW = (C.w - gap * (item.cols - 1)) / item.cols, CH = (C.h - gap * (item.rows - 1)) / item.rows;
       return { cols: item.cols, rows: item.rows, CW, CH, rule: ruleOf(CW, CH) };
@@ -502,11 +512,11 @@ const scaleM = (m: Mat, k: number): Mat => [m[0] * k, m[1] * k, m[2] * k, m[3] *
  * cells[0] の顔に重ねる形で、i 番目の写真の変換（手での調整は写真ごとに独立）。part があればその部位に寄る。
  * win があれば、マスの中のその範囲（高さに対する比）を 1 マスとみなして顔を置く（帯に隠れない所に収める）
  */
-export function cellMatrix(cells: Side[], i: number, angle: Angle, rule: Layout, CW: number, CH: number, part?: Part | null, win?: { y: number; h: number } | null): Mat {
+export function cellMatrix(cells: Side[], i: number, angle: Angle, rule: Layout, CW: number, CH: number, part?: Part | null, win?: Win | null): Mat {
   const p: PairState = { angle, before: cells[0], after: cells[i], part };
   const which = i === 0 ? 'before' : 'after';
   if (!win) return sideMatrix(p, which, rule, CW, CH, undefined, cells);
-  return mul([1, 0, 0, 1, 0, win.y * CH], sideMatrix(p, which, rule, CW, win.h * CH, undefined, cells, POST_FIT));
+  return mul([1, 0, 0, 1, 0, win.y * CH], sideMatrix(p, which, rule, CW, win.h * CH, undefined, cells, win.fit ?? POST_FIT));
 }
 /** cells[0] を基準にした色合わせ（2枚のときは暗い方を、3枚以上は基準以外を基準へ） */
 export function cellXfer(cells: Side[], i: number, strength: number) {
@@ -586,7 +596,7 @@ function drawCells(
   b: Base,
   scale: number,
   arrows: boolean,
-  win?: { y: number; h: number } | null,
+  win?: Win | null,
 ) {
   const gap = f.divider.gap * scale;
   const cw = Math.round(CW * scale), ch = Math.round(CH * scale);
