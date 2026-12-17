@@ -272,7 +272,10 @@ function baseMatrix(
   const adjK = angleScale?.[kind] ?? ANGLE_SCALE[kind];
   const level = kind === 'front' || kind === 'aori' ? -Math.max(-0.17, Math.min(0.17, f.roll)) : 0;
   const cx = (f.x0 + f.x1) / 2;
-  const fitW = (k: number) => Math.min(k, (0.9 * CW) / Math.max(1, f.x1 - f.x0));
+  // 顔が枠の幅からはみ出さないように。横顔で顔ランドマークが取れないときの顔の枠（顔検出の枠）は、
+  // 実際の顔より横に広く出て顔が小さくなりすぎるので、制限をゆるめる（鼻先のはみ出しは edgeShift で戻す）
+  const wMax = kind === 'profile' && !a.lm ? 1.15 : 0.9;
+  const fitW = (k: number) => Math.min(k, (wMax * CW) / Math.max(1, f.x1 - f.x0));
   const top = headTop(a, kind);
   const headH = a.chin - top;
   if (kind !== 'aori' && a.faceFound && headH > 10) {
