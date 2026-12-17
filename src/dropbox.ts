@@ -415,6 +415,21 @@ export async function suggestPatients(q: string): Promise<Patient[]> {
   return hits.slice(0, 40);
 }
 
+/** カルテ番号の患者を、院（症例写真フォルダ）を問わず Dropbox 全体から探す（TOP の見本用） */
+export async function findPatientAnywhere(karte: string): Promise<Patient | null> {
+  const found: Entry[] = [];
+  let res = await rpc('files/search_v2', { query: karte, options: { filename_only: true, file_status: 'active', max_results: 100 } });
+  for (;;) {
+    for (const mt of res.matches as { metadata: { metadata: { '.tag': string; name: string; path_display: string } } }[]) {
+      const md = mt.metadata.metadata;
+      if (md['.tag'] === 'folder' && !inCreated(md.path_display)) found.push({ tag: 'folder', name: md.name, path: md.path_display });
+    }
+    if (!res.has_more || found.length >= 200) break;
+    res = await rpc('files/search/continue_v2', { cursor: res.cursor });
+  }
+  return collect(found, karte).find((p) => p.karte === karte) ?? null;
+}
+
 function collect(entries: Entry[], q: string): Patient[] {
   const out: { p: Patient; r: number }[] = [];
   const seen = new Set<string>();
