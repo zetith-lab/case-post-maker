@@ -155,6 +155,10 @@ export function openManual(opts: ManualOptions): void {
     if (k === 'one') {
       const w = Math.min(W * 0.7, H * 0.56);
       L = [slot(0, 0, w, w * 1.25, 'single')];
+    } else if (k === 'circle') {
+      // 丸く切り抜いた写真（正方形の枠を角の半分まで丸める）
+      const w = Math.min(W, H) * 0.5;
+      L = [{ ...slot(0, 0, w, w, 'single'), radius: w / 2 } as Layer];
     } else {
       // lr = 左右、tb = 上下、four = 左右のペアを 2 段
       const cols = k === 'tb' ? 1 : 2, rows = k === 'lr' ? 1 : 2;
@@ -258,7 +262,7 @@ export function openManual(opts: ManualOptions): void {
   const MENU: Record<string, { title: string; items: [string, string][]; go(k: string): void }> = {
     photo: {
       title: '症例写真',
-      items: [['one', `${ic('page', 26)}<b>1 枚</b>`], ['lr', `${ic('lr', 26)}<b>前後（左右）</b>`], ['tb', `${ic('tb', 26)}<b>前後（上下）</b>`], ['four', `${ic('grid', 26)}<b>前後 2 組（2×2）</b>`]],
+      items: [['one', `${ic('page', 26)}<b>1 枚</b>`], ['circle', `<i class="mn-circ"></i><b>丸い写真</b>`], ['lr', `${ic('lr', 26)}<b>前後（左右）</b>`], ['tb', `${ic('tb', 26)}<b>前後（上下）</b>`], ['four', `${ic('grid', 26)}<b>前後 2 組（2×2）</b>`]],
       go: addPhotos,
     },
     text: {

@@ -263,3 +263,6 @@
 @keyframes mn-up { from { transform: translateY(100%); } }
 @keyframes mn-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .mn * { transition: none !important; } }
+
+/* 写真の追加：丸い写真のアイコン */
+.mn-circ { width: 26px; height: 26px; border-radius: 50%; border: 1.7px solid currentColor; flex: none; }

@@ -27,6 +27,8 @@ export interface EditorCtx {
   win?: import('./finish').Win | null;
   /** 寄る部位（部位アップのとき） */
   part?: Part | null;
+  /** 普段使わない道具（パネルの id）。「ほかの調整」に折りたたむ（①） */
+  fold?: string[];
   blurOn: boolean;
   colorMatch: number;
   blurSize: number;
@@ -192,6 +194,15 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
     return { box, cv, g: cv.getContext('2d')!, svg: box.querySelector('svg')! as SVGSVGElement };
   });
   if (N === 1) q('[data-p="onion"]').remove();
+  // 普段使わない道具は「ほかの調整」に折りたたむ
+  const foldIn = (ctx.fold ?? []).map((id) => el.querySelector<HTMLElement>(`.ed-panel[data-p="${id}"]`)).filter((x): x is HTMLElement => !!x);
+  const more = foldIn.length ? document.createElement('details') : null;
+  if (more) {
+    more.className = 'ed-more';
+    more.innerHTML = `<summary>ほかの調整<small>${foldIn.map((x) => x.querySelector('.ed-h')?.textContent?.trim()).join('・')}</small></summary>`;
+    foldIn[0].before(more);
+    more.append(...foldIn);
+  }
   const canvasBox = q('.ed-canvas');
   const dial = q('.ed-dial');
   const ticks = q('.ed-ticks');
@@ -525,6 +536,7 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
     b.onclick = () => {
       tab = b.dataset.tab as Tab;
       selBlur = -1;
+      if (more && foldIn.some((x) => x.dataset.p === tab)) more.open = true;
       redraw();
     };
   });
