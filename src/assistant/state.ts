@@ -148,7 +148,8 @@ export async function loadSample(onReady: () => void) {
   if (real || realLoading || !dbx.isLoggedIn()) return;
   realLoading = true;
   try {
-    const p = (await dbx.suggestPatients(SAMPLE_KARTE)).find((x) => x.karte === SAMPLE_KARTE);
+    // どの院を選んでいても同じ見本が出るように、院の症例写真フォルダに限らず探す
+    const p = await dbx.findPatientAnywhere(SAMPLE_KARTE);
     if (!p) return;
     const ss = await dbx.sessions(p);
     const b = ss.find(dbx.isBefore);
