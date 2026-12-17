@@ -1,4 +1,5 @@
 /** ② の画面で共通に使う部品：絵の置き場所・上の帯・型の絵・言葉 */
+import { backBtn } from '../ui/back';
 import { ANGLE_LABEL, type Shot } from '../classify';
 import { renderPage } from '../doc/render';
 import type { CaseType, Doc, Page } from '../doc/types';
@@ -79,13 +80,13 @@ export type Step = (typeof STEPS)[number][0];
 export function bar(now: Step, back: string, right = ''): string {
   const at = STEPS.findIndex(([k]) => k === now);
   const p = S.patient;
-  return `<header class="bar"><div class="bar-l"><button class="ic" data-go="${back}" aria-label="戻る">${icon('back')}</button>
+  return `<header class="bar"><div class="bar-l">${backBtn({ attrs: `data-go="${back}"` })}
     <span class="who">${p ? `<b>${esc(p.kana || '—')}</b> <small class="num">${esc(p.karte)}</small>` : '<b>端末の写真</b>'}</span></div>
     <nav class="steps" aria-label="手順">${STEPS.map(([k, l], i) => `${i ? icon('chev', 14) : ''}${i < at ? `<button data-go="${k}">${l}</button>` : `<span class="${i === at ? 'now' : ''}" ${i === at ? 'aria-current="step"' : ''}>${l}</span>`}`).join('')}</nav>
     <div class="bar-r">${right}${feedbackBtn().replace('class="ib"', 'class="ic"')}</div></header>`;
 }
 export const plainBar = (title: string, back: string, o: { x?: boolean; right?: string } = {}) =>
-  `<header class="bar"><div class="bar-l"><button class="ic" data-go="${back}" aria-label="${o.x ? 'やめる' : '戻る'}">${icon(o.x ? 'close' : 'back')}</button></div><b>${esc(title)}</b><div class="bar-r">${o.right ?? ''}</div></header>`;
+  `<header class="bar"><div class="bar-l">${backBtn({ attrs: `data-go="${back}"`, x: o.x })}</div><b>${esc(title)}</b><div class="bar-r">${o.right ?? ''}</div></header>`;
 
 /* ---------- 読み込みの進み具合 ---------- */
 export const loadLine = () => {
