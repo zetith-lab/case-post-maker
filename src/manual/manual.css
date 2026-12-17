@@ -32,6 +32,8 @@
 .mn .mn-ib[data-do="side"][aria-pressed="true"] { color: inherit; background: var(--m-sf2); }
 .mn-zoom { display: inline-flex; align-items: center; background: var(--m-sf); border-radius: 12px; margin: 0 4px; }
 .mn .mn-zv { min-width: 48px; height: 40px; font: 500 13px ui-monospace, Menlo, monospace; }
+.mn .mn-dbx { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; cursor: pointer; margin-left: auto; margin-right: 8px; }
+.mn .mn-dbx[hidden] { display: none; }
 .mn .mn-ok { height: 40px; padding: 0 16px 0 12px; border-radius: 20px; background: var(--m-ac); color: #17140e; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 
 /* 左の「追加」 */
