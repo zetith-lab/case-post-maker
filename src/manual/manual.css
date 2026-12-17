@@ -18,8 +18,7 @@
 .mn input, .mn textarea, .mn select { font: inherit; color: inherit; user-select: text; -webkit-user-select: text; }
 
 /* 上のバー */
-.mn-top { grid-area: top; display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; min-height: 54px; border-bottom: 1px solid var(--m-sf2); }
-.mn .mn-txt { height: 44px; padding: 0 12px 0 8px; display: inline-flex; align-items: center; gap: 2px; border-radius: 12px; color: var(--m-mu); }
+.mn-top { grid-area: top; display: flex; align-items: center; gap: 8px; padding: 0 var(--hd-x); height: var(--hd-h); box-sizing: border-box; box-shadow: inset 0 -1px 0 var(--m-sf2); }
 .mn-title { flex: 1; min-width: 0; font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mn-title small { margin-left: 8px; font-weight: 400; }
 .mn-tools { display: flex; align-items: center; }
@@ -253,7 +252,6 @@
   .mn-pad { padding: 40px; }
 }
 @media (max-width: 560px) {
-  .mn .mn-txt { font-size: 0; gap: 0; width: 36px; padding: 0; justify-content: center; }
   .mn .mn-ok { padding: 0 12px 0 8px; }
   .mn-sh { grid-template-columns: 0 minmax(0, 1fr) auto; }
   .mn-zoom .mn-ib { display: none; }
