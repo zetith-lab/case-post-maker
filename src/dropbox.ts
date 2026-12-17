@@ -16,6 +16,8 @@ export const ROOT_NAME = '症例写真';
 const ROOT_KEY = 'case-post-maker-dropbox-root';
 /** 作成済みの画像を入れるフォルダ（症例写真の下）。患者フォルダと同じ名前が並ぶので、患者の検索からは除く */
 export const CREATED_DIR = '作成済症例画像';
+/** 新しい保存先: 患者フォルダの直下のサブフォルダ（撮影回や別の患者として数えない） */
+export const CREATED_SUB = '作成画像';
 /** 設定ファイルのフォルダ（master.ts の MASTER_DIR と同じ場所） */
 const ALIGNE_DIR = '_Aligne';
 
@@ -368,7 +370,10 @@ export function parsePatient(e: Entry, karte?: string): Patient | null {
 }
 
 /** 作成済みの画像のフォルダの中か（同じ患者が二重に出ないように、患者の検索から除く） */
-const inCreated = (path: string) => path.normalize('NFC').split('/').includes(CREATED_DIR);
+const inCreated = (path: string) => {
+  const seg = path.normalize('NFC').split('/');
+  return seg.includes(CREATED_DIR) || seg.includes(CREATED_SUB);
+};
 
 /** 入力が候補に当たるか、どのくらい近いか（小さいほど上に出す。当たらなければ null） */
 function rank(p: Patient, q: string): number | null {
@@ -494,7 +499,7 @@ export async function sessions(p: Patient): Promise<Session[]> {
   const out: Session[] = [];
   const loose = top.filter((e) => e.tag === 'file' && IMG.test(e.name));
   if (loose.length) out.push({ name: '(直下)', files: loose });
-  const folders = top.filter((e) => e.tag === 'folder');
+  const folders = top.filter((e) => e.tag === 'folder' && e.name.normalize('NFC') !== CREATED_SUB);
   const lists = await Promise.all(folders.map((f) => listFolder(f.path)));
   folders.forEach((f, i) => {
     const files = lists[i].filter((e) => e.tag === 'file' && IMG.test(e.name));
@@ -568,8 +573,11 @@ async function upload(path: string, data: Blob, how: { mode: 'add' | 'overwrite'
 const part = (x: string) => x.normalize('NFC').replace(/[\\/:*?"<>|_\s\u0000-\u001f]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || '-';
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-/** 患者の作成済みフォルダ: 症例写真/作成済症例画像/<医師フォルダ名>/<患者フォルダ名> */
-async function createdRoot(p: Patient): Promise<string> {
+/** 患者の作成画像フォルダ（新しい保存先）: <患者フォルダ>/作成画像 */
+export const createdRoot = (p: Patient): string => `${p.path}/${CREATED_SUB}`;
+
+/** 以前の保存先（読むだけ。移動も削除もしない）: 症例写真/作成済症例画像/<医師フォルダ名>/<患者フォルダ名> */
+async function legacyCreatedRoot(p: Patient): Promise<string> {
   const base = await caseRoot();
   const seg = p.path.split('/').filter(Boolean);
   const under = p.path.toLowerCase().startsWith(base.toLowerCase() + '/');
@@ -580,7 +588,7 @@ async function createdRoot(p: Patient): Promise<string> {
 
 /**
  * 作った画像を作成済みのフォルダに書き足す。
- * 置き場所: 症例写真/作成済症例画像/<医師>/<患者>/<YYYY-MM-DD>_<撮影回>_<作ったもの>/
+ * 置き場所: <患者フォルダ>/作成画像/<YYYY-MM-DD>_<撮影回>_<作ったもの>/
  * 上書き・削除はしない（同じ名前があれば Dropbox が「(1)」を付けて別に保存する）。
  * rounds は撮影回のフォルダ名（経過シートのように複数あれば「・」でつなぐ）。onSaved は1枚保存できるたびに呼ぶ。
  */
@@ -591,7 +599,7 @@ export async function uploadCreated(
   onSaved?: (done: number, path: string) => void,
 ): Promise<{ folder: string; paths: string[] }> {
   return online(async () => {
-    const folder = `${await createdRoot(p)}/${ymd(o.date ?? new Date())}_${o.rounds.map(part).join('・') || '-'}_${part(o.what)}`;
+    const folder = `${createdRoot(p)}/${ymd(o.date ?? new Date())}_${o.rounds.map(part).join('・') || '-'}_${part(o.what)}`;
     const paths: string[] = [];
     // 同じフォルダへ同時に書くと Dropbox に断られることがあるので、1枚ずつ送る
     for (const f of files) {
@@ -614,24 +622,28 @@ export interface Created {
 }
 /** 患者の作成済みの一覧（新しい順）。まだないとき・読めないときは空 */
 export async function listCreated(p: Patient): Promise<Created[]> {
-  try {
-    const root = await createdRoot(p);
-    const depth = root.split('/').length;
-    const by = new Map<string, Created>();
-    for (const e of await listFolder(root, true)) {
-      const seg = e.path.split('/');
-      if (e.tag !== 'file' || !IMG.test(e.name) || seg.length !== depth + 2) continue;
-      const m = seg[depth].normalize('NFC').match(/^(\d{4}-\d{2}-\d{2})_([^_]+)_(.+)$/);
-      if (!m) continue;
-      const path = seg.slice(0, -1).join('/');
-      const c = by.get(path) ?? { date: m[1], round: m[2], what: m[3], count: 0, path };
-      c.count++;
-      by.set(path, c);
+  const read = async (root: string): Promise<Created[]> => {
+    try {
+      const depth = root.split('/').length;
+      const by = new Map<string, Created>();
+      for (const e of await listFolder(root, true)) {
+        const seg = e.path.split('/');
+        if (e.tag !== 'file' || !IMG.test(e.name) || seg.length !== depth + 2) continue;
+        const m = seg[depth].normalize('NFC').match(/^(\d{4}-\d{2}-\d{2})_([^_]+)_(.+)$/);
+        if (!m) continue;
+        const path = seg.slice(0, -1).join('/');
+        const c = by.get(path) ?? { date: m[1], round: m[2], what: m[3], count: 0, path };
+        c.count++;
+        by.set(path, c);
+      }
+      return [...by.values()];
+    } catch {
+      return [];
     }
-    return [...by.values()].sort((a, b) => b.date.localeCompare(a.date));
-  } catch {
-    return [];
-  }
+  };
+  // 新しい保存先と、以前の保存先の両方を読む（以前のものはそのまま残す）
+  const [a, b] = await Promise.all([read(createdRoot(p)), legacyCreatedRoot(p).then(read, () => [] as Created[])]);
+  return [...a, ...b].sort((x, y) => y.date.localeCompare(x.date));
 }
 /** 作成済みが、その撮影回のものか */
 export const createdOf = (c: Created, round: string) => {
