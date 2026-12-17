@@ -161,30 +161,59 @@ export async function loadSample(onReady: () => void) {
     const cands = [...known.reverse(), ...afters.filter((s) => !known.includes(s)).reverse()];
     console.info('見本:', { 回: ss.map((s) => `${s.name}(${s.files.length})`), 術前: b?.name ?? null, 候補: cands.map((s) => s.name) });
     if (!b || !cands.length) return;
-    const read = async (s: dbx.Session, isBefore: boolean): Promise<Round> => {
+    /**
+     * 1 回分の写真を少しずつ読む。done(r) が true になった時点で止め、続きは more() で読む。
+     * 見本は小さく表示するだけなので、縮小版も小さめ（長辺 1024px）で取る
+     */
+    const reader = (s: dbx.Session, isBefore: boolean) => {
       const r: Round = { name: s.name, label: host.roundLabel(s.name, isBefore), isBefore, shots: [] };
-      const files = (await dbx.thumbnails(s.files.map((e) => e.path))).filter((f): f is File => !!f);
-      await host.analyze(r, files, [], () => {});
-      // 向きごとに 1 枚だけ残す（iPad のメモリを使いすぎないように）
-      const seen = new Set<string>();
-      r.shots = r.shots.filter((x) => !x.skip && !seen.has(x.angle) && (seen.add(x.angle), true));
-      return r;
+      let i = 0;
+      const keep = () => {
+        // 向きごとに 1 枚だけ残す（iPad のメモリを使いすぎないように）
+        const seen = new Set<string>();
+        r.shots = r.shots.filter((x) => !x.skip && !seen.has(x.angle) && (seen.add(x.angle), true));
+      };
+      const more = async (done: (r: Round) => boolean) => {
+        while (i < s.files.length && !done(r)) {
+          const chunk = s.files.slice(i, i + 3);
+          i += chunk.length;
+          const files = (await dbx.thumbnails(chunk.map((e) => e.path), undefined, 'w1024h768')).filter((f): f is File => !!f);
+          await host.analyze(r, files, [], () => {});
+          keep();
+        }
+        return r;
+      };
+      return { r, more, left: () => i < s.files.length };
     };
-    const rb = await read(b, true);
-    console.info('見本: 術前の使える写真', rb.shots.length);
-    if (!rb.shots.length) return;
-    let ra: Round | null = null;
+    const hasFront = (r: Round) => r.shots.some((x) => x.angle === 'front');
+    // まず正面だけ（術前 → 術後）。そろったらすぐ見本を出す
+    const rb = reader(b, true);
+    await rb.more(hasFront);
+    console.info('見本: 術前の使える写真', rb.r.shots.length);
+    if (!rb.r.shots.length) return;
+    let ra: ReturnType<typeof reader> | null = null;
     for (const a of cands.slice(0, 3)) {
-      const r = await read(a, false);
-      console.info('見本: 術後の使える写真', a.name, r.shots.length);
-      if (r.shots.length) {
-        ra = r;
+      const x = reader(a, false);
+      await x.more(hasFront);
+      console.info('見本: 術後の使える写真', a.name, x.r.shots.length);
+      if (x.r.shots.length) {
+        ra = x;
         break;
       }
     }
     if (!ra) return;
-    real = { before: rb.shots, after: ra.shots, label: ra.label };
-    onReady();
+    const show = () => {
+      real = { before: [...rb.r.shots], after: [...ra!.r.shots], label: ra!.r.label };
+      onReady();
+    };
+    show();
+    // 残りの向きは裏で読み、術前にある向きが術後にもそろったら描き直す
+    const all = (r: Round) => r.shots.length >= 6;
+    await rb.more(all);
+    const want = new Set(rb.r.shots.map((x) => x.angle));
+    await ra.more((r) => [...want].every((g) => r.shots.some((x) => x.angle === g)));
+    console.info('見本: 全部の向き', rb.r.shots.length, ra.r.shots.length);
+    if (rb.r.shots.length !== real!.before.length || ra.r.shots.length !== real!.after.length) show();
   } catch (e) {
     console.error('見本の写真を読めませんでした', e);
   } finally {

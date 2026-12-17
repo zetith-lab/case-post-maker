@@ -73,7 +73,17 @@ const fake: typeof fetch = async (input, init) => {
     case 'oauth2/token': return json({ access_token: 'fake', expires_in: 14400 });
     case '2/users/get_current_account': return json({ name: { display_name: '見本' }, email: '', root_info: { root_namespace_id: '1', home_namespace_id: '1' } });
     case '2/files/get_metadata': return arg.path === ROOT ? json(entry(ROOT, 'folder')) : json({}, 409);
-    case '2/files/search_v2': return json({ matches: [{ metadata: { metadata: entry(DIR, 'folder') } }], has_more: false });
+    case '2/files/search_v2': {
+      // 名前に検索語を含むフォルダを返す（見つからなければ見本の患者）
+      const q = String(arg.query ?? '');
+      const dirs = new Set<string>();
+      for (const f of files.keys()) {
+        const parts = f.split('/');
+        for (let i = 2; i < parts.length; i++) if (parts[i - 1].includes(q)) dirs.add(parts.slice(0, i).join('/'));
+      }
+      const hit = [...dirs];
+      return json({ matches: (hit.length ? hit : [DIR]).map((d) => ({ metadata: { metadata: entry(d, 'folder') } })), has_more: false });
+    }
     case '2/files/list_folder': return json({ entries: list(arg.path, !!arg.recursive), has_more: false });
     case '2/files/get_thumbnail_batch': {
       const entries = [];
