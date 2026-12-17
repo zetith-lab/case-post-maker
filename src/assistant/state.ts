@@ -137,16 +137,56 @@ export const roundShort = (r: Round) => roundWord(r.label);
 
 /* ---------- 写真 ---------- */
 let sample: { before: Shot[]; after: Shot[] } | null = null;
-/** 患者を選んでいないときの仮の顔 */
+/** 見本に使う患者（院の Dropbox から、ログイン中だけ読む。端末にも外にも保存しない） */
+const SAMPLE_KARTE = '99001';
+let real: { before: Shot[]; after: Shot[]; label: string } | null = null;
+let realLoading = false;
+/** 見本の写真がそろっているか（ログインしていなければ使わない） */
+export const sampleReady = () => !!real && dbx.isLoggedIn();
+/** 見本の患者の写真を読む（術前と、いちばん新しい術後）。そろったら onReady */
+export async function loadSample(onReady: () => void) {
+  if (real || realLoading || !dbx.isLoggedIn()) return;
+  realLoading = true;
+  try {
+    const p = (await dbx.suggestPatients(SAMPLE_KARTE)).find((x) => x.karte === SAMPLE_KARTE);
+    if (!p) return;
+    const ss = await dbx.sessions(p);
+    const b = ss.find(dbx.isBefore);
+    const a = ss.filter((s) => !dbx.isBefore(s)).pop();
+    if (!b || !a) return;
+    const read = async (s: dbx.Session, isBefore: boolean): Promise<Round> => {
+      const r: Round = { name: s.name, label: host.roundLabel(s.name, isBefore), isBefore, shots: [] };
+      const files = (await dbx.thumbnails(s.files.map((e) => e.path))).filter((f): f is File => !!f);
+      await host.analyze(r, files, [], () => {});
+      // 向きごとに 1 枚だけ残す（iPad のメモリを使いすぎないように）
+      const seen = new Set<string>();
+      r.shots = r.shots.filter((x) => !x.skip && !seen.has(x.angle) && (seen.add(x.angle), true));
+      return r;
+    };
+    const rb = await read(b, true);
+    const ra = await read(a, false);
+    if (!rb.shots.length || !ra.shots.length) return;
+    real = { before: rb.shots, after: ra.shots, label: ra.label };
+    onReady();
+  } catch (e) {
+    console.error('見本の写真を読めませんでした', e);
+  } finally {
+    realLoading = false;
+  }
+}
+/** 患者を選んでいないときの見本（見本の患者の写真。読めないときだけ仮の顔） */
 const samples = () =>
-  (sample ??= { before: fakeRound('sample-b', { skin: [178, 134, 112], nose: 0.2, seed: 11 }), after: fakeRound('sample-a', { skin: [222, 178, 154], nose: 0, seed: 29 }) });
+  sampleReady()
+    ? real!
+    : (sample ??= { before: fakeRound('sample-b', { skin: [178, 134, 112], nose: 0.2, seed: 11 }), after: fakeRound('sample-a', { skin: [222, 178, 154], nose: 0, seed: 29 }) });
 export function shotOf(id: string | null): Shot | undefined {
   if (!id) return undefined;
   for (const r of S.rounds) {
     const s = r.shots.find((x) => x.id === id);
     if (s) return s;
   }
-  return id.startsWith('sample-') ? [...samples().before, ...samples().after].find((s) => s.id === id) : undefined;
+  const sm = samples();
+  return [...sm.before, ...sm.after].find((s) => s.id === id);
 }
 export const ctx: RenderCtx = {
   photo: (id) => {
@@ -173,7 +213,7 @@ const fill = (o: Opts): FillOptions => ({
 /** 型の絵・作品を作る。写真がないときは仮の顔 */
 export const make = (t: CaseType, o: Opts = { after: S.o.after, afterLabel: S.o.afterLabel }): Doc => docFromType(t, shotsNow(o.after), fill(o));
 /** いつも仮の顔で作る（TOP の絵） */
-export const sampleDoc = (t: CaseType): Doc => docFromType(t, samples(), { clinicId: entry.clinicId || undefined, afterLabel: 'AFTER 1M' });
+export const sampleDoc = (t: CaseType): Doc => docFromType(t, samples(), { clinicId: entry.clinicId || undefined, afterLabel: sampleReady() ? real!.label : 'AFTER 1M' });
 /** この型・この院のラベル（型がラベルなしなら、左下の文字だけ） */
 export function labelFor(role: PhotoLayer['role']): PhotoLabel | null {
   const t = S.type!;
