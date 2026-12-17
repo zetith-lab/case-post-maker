@@ -232,6 +232,19 @@ function faceFrame(a: Analysis) {
 }
 
 /**
+ * 目の中心〜顎先の「縦の長さ」（顔の傾き level を直したあと）。顔が左右に向いても縦の長さはほとんど変わらないので、
+ * 正面・斜め・横の大きさをそろえる物差しに使う（頭頂部は髪・ヘアバンドで、顔の幅は向きで変わる）
+ */
+function eyeChinV(f: NonNullable<ReturnType<typeof faceFrame>>, level = 0): number {
+  const r = Rot(level);
+  return apply(r, f.chin.x, f.chin.y).y - apply(r, f.eye.x, f.eye.y).y;
+}
+/** 頭頂部〜顎先 ÷ 目〜顎先（縦）のおよその比 */
+const HEAD_PER_EYECHIN = 2.1;
+/** 正面の顔の幅（顔ランドマークの左右の範囲）÷ 目〜顎先（縦）のおよその比 */
+const FRONT_W_PER_EYECHIN = 1.25;
+
+/**
  * 頭頂部の高さ。顔に寄って撮った写真で頭の上が写真の外に切れているときは、写真の上端を頭頂部とすると
  * 頭を小さく見積もって大きく写ってしまうので、顔の大きさから見積もる。
  * 頭頂部〜顎先は、目の中心〜顎先のおよそ 2.1 倍、顔の枠の幅のおよそ 1.5 倍（横顔は 1.6 倍）で、向きによらずほぼ一定。
@@ -275,17 +288,29 @@ function baseMatrix(
   // 顔が枠の幅からはみ出さないように。横顔で顔ランドマークが取れないときの顔の枠（顔検出の枠）は、
   // 実際の顔より横に広く出て顔が小さくなりすぎるので、制限をゆるめる（鼻先のはみ出しは edgeShift で戻す）
   const wMax = kind === 'profile' && !a.lm ? 1.15 : 0.9;
-  const fitW = (k: number) => Math.min(k, (wMax * CW) / Math.max(1, f.x1 - f.x0));
+  // 正面の顔の幅（目〜顎先の縦のおよそ 1.25 倍）が収まる大きさを、5 方向共通の上限にする
+  // （正面だけが幅の制限で小さくなり、斜め・横より顔が小さく見えるのを防ぐ）
+  const v0 = kind === 'aori' ? 0 : eyeChinV(f, kind === 'front' ? -Math.max(-0.17, Math.min(0.17, f.roll)) : 0);
+  const fitW = (k: number) => Math.min(k, (wMax * CW) / Math.max(1, f.x1 - f.x0), v0 > 10 ? (0.9 * CW) / (FRONT_W_PER_EYECHIN * v0) : Infinity);
   const top = headTop(a, kind);
   const headH = a.chin - top;
   // 投稿・正方形（fit あり）は、向きによらず「目〜顎先」の長さと顎先の位置でそろえる（頭頂部は髪・ヘアバンドで揺れるため）
+  const v = eyeChinV(f, level);
+  if (!fit && kind !== 'aori' && v > 10) {
+    // 正面・斜め・横の 5 方向で顔の大きさがそろうように、目〜顎先の縦の長さで大きさを決め、顎先を所定の高さへ
+    // （頭全体の高さ L.head は、目〜顎先のおよそ 2.1 倍として換算）
+    const k = fitW(((L.head * CH) / (v * HEAD_PER_EYECHIN)) * adjK);
+    const c = apply(mul(Rot(level), T(-cx, 0)), f.chin.x, f.chin.y);
+    return mul(T(CW / 2, (L.top + L.head) * CH), mul(S(k), mul(T(0, -c.y), mul(Rot(level), T(-cx, 0)))));
+  }
   if (!fit && kind !== 'aori' && a.faceFound && headH > 10) {
-    // 頭頂部（の真上の顔の中心）を軸に回転 → 拡大 → 頭頂部を所定の位置へ
+    // 目・顎先が取れないとき: 頭頂部（の真上の顔の中心）を軸に回転 → 拡大 → 頭頂部を所定の位置へ
     const k = fitW(((L.head * CH) / headH) * adjK);
     const toTop = mul(Rot(level), T(-cx, -top));
     return mul(T(CW / 2, L.top * CH), mul(S(k), toTop));
   }
-  const faceH = Math.hypot(f.chin.x - f.eye.x, f.chin.y - f.eye.y);
+  // あおり以外は縦の長さ（向きで変わらない）、あおりは目〜顎先の距離
+  const faceH = kind === 'aori' ? Math.hypot(f.chin.x - f.eye.x, f.chin.y - f.eye.y) : v;
   const aori = kind === 'aori' && !fit;
   const k = fitW((((aori ? L.faceAori : L.face) * CH) / Math.max(1, faceH)) * adjK);
   const eyeY = aori ? L.eyeAori : L.eye;
@@ -388,13 +413,14 @@ function edgeShift(list: { a: Analysis; M: Mat }[], CW: number): number {
 function matchFace(a: Analysis, b: Analysis, base: Mat, kind: Kind): Mat | null {
   const fa = faceFrame(a), fb = faceFrame(b);
   if (!fa || !fb) return null;
-  const la = Math.hypot(fa.chin.x - fa.eye.x, fa.chin.y - fa.eye.y), lb = Math.hypot(fb.chin.x - fb.eye.x, fb.chin.y - fb.eye.y);
+  const len = (f: NonNullable<typeof fa>) => (kind === 'aori' ? Math.hypot(f.chin.x - f.eye.x, f.chin.y - f.eye.y) : eyeChinV(f));
+  const la = len(fa), lb = len(fb);
   if (la < 10 || lb < 10) return null;
   // 横顔などは目の位置の検出がずれやすいので、目〜顎先・頭の高さ・顔の幅の比のまん中を使う（1 つが外れても大きさが狂わない）
   const ratios = [lb / la];
-  // 横顔は、頭の高さ（ヘアバンド・前髪・髪のふくらみで変わる）と顔検出の枠の幅（髪・首を含んでばらつく）が
+  // あおり以外は、頭の高さ（ヘアバンド・前髪・髪のふくらみで変わる）と顔検出の枠の幅（髪・首を含んでばらつく）が
   // 術前・術後でそろって外れやすく、まん中の値まで引っぱられるので使わない（目〜顎先だけで合わせる）
-  if (kind !== 'profile') {
+  if (kind === 'aori') {
     const ha = a.chin - headTop(a, kind), hb = b.chin - headTop(b, kind);
     if (ha > 10 && hb > 10) ratios.push(hb / ha);
     if (a.box.w > 10 && b.box.w > 10) ratios.push(b.box.w / a.box.w);
@@ -424,7 +450,16 @@ export function sideMatrix(
   const auto = (a: Analysis): Mat => {
     if (a === b) return base;
     const al = alignMatrix(a, b);
-    if (al) return mul(base, al);
+    if (al) {
+      // 斜め・横は奥側の目の位置が推定で、重ね合わせの大きさが数％ずれるので、目〜顎先の縦の長さで大きさだけ直す
+      const kd = kindOf(p.angle);
+      const fa = faceFrame(a), fb = faceFrame(b);
+      if ((kd === 'oblique' || kd === 'profile') && fa && fb && eyeChinV(fa) > 10) {
+        const want = eyeChinV(fb) / eyeChinV(fa), r = want / scaleOf(al);
+        if (Math.abs(r - 1) < 0.25) return mul(base, mul(al, mul(T(fa.chin.x, fa.chin.y), mul(S(r), T(-fa.chin.x, -fa.chin.y)))));
+      }
+      return mul(base, al);
+    }
     return (p.part ? null : matchFace(a, b, base, kindOf(p.angle) as Kind)) ?? solo(a);
   };
   const me = p[which];
