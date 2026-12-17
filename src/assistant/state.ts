@@ -155,8 +155,12 @@ export async function loadSample(onReady: () => void) {
     if (!p) return;
     const ss = await dbx.sessions(p);
     const b = ss.find(dbx.isBefore);
-    const a = ss.filter((s) => !dbx.isBefore(s)).pop();
-    if (!b || !a) return;
+    // 術後は、名前で時期が分かる回を新しい順に試す（作成済みの画像などのフォルダは使わない）
+    const afters = ss.filter((s) => !dbx.isBefore(s) && !/作成|created|動画|movie/i.test(s.name));
+    const known = afters.filter((s) => host.roundLabel(s.name, false) !== s.name);
+    const cands = [...known.reverse(), ...afters.filter((s) => !known.includes(s)).reverse()];
+    console.info('見本:', { 回: ss.map((s) => `${s.name}(${s.files.length})`), 術前: b?.name ?? null, 候補: cands.map((s) => s.name) });
+    if (!b || !cands.length) return;
     const read = async (s: dbx.Session, isBefore: boolean): Promise<Round> => {
       const r: Round = { name: s.name, label: host.roundLabel(s.name, isBefore), isBefore, shots: [] };
       const files = (await dbx.thumbnails(s.files.map((e) => e.path))).filter((f): f is File => !!f);
@@ -167,8 +171,18 @@ export async function loadSample(onReady: () => void) {
       return r;
     };
     const rb = await read(b, true);
-    const ra = await read(a, false);
-    if (!rb.shots.length || !ra.shots.length) return;
+    console.info('見本: 術前の使える写真', rb.shots.length);
+    if (!rb.shots.length) return;
+    let ra: Round | null = null;
+    for (const a of cands.slice(0, 3)) {
+      const r = await read(a, false);
+      console.info('見本: 術後の使える写真', a.name, r.shots.length);
+      if (r.shots.length) {
+        ra = r;
+        break;
+      }
+    }
+    if (!ra) return;
     real = { before: rb.shots, after: ra.shots, label: ra.label };
     onReady();
   } catch (e) {
