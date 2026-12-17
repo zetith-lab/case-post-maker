@@ -328,7 +328,7 @@ input[type="range"] { width: 100%; accent-color: var(--ac); }
 /* =====================================================================
  * Aligne 再構成（TOP・作るもの・提案・経過シート・仕上げ・書き出し・テンプレート）
  * ===================================================================== */
-#app[data-screen="suggest"], #app[data-screen="finish"], #app[data-screen="sheet"], #app[data-screen="single"], #app[data-screen="top"] { max-width: 1180px; }
+#app[data-screen="suggest"], #app[data-screen="finish"], #app[data-screen="sheet"], #app[data-screen="single"], #app[data-screen="top"] { --app-w: 1180px; }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; letter-spacing: .06em; padding-left: 6px; }
 .brand img { border-radius: 7px; }
 .top .title small { margin-left: 8px; font: 500 13px var(--mono); color: var(--mu); }
