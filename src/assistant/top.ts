@@ -10,7 +10,7 @@ import { startManual } from './manual-bridge';
 import { esc, num, on, pic, put, view } from './parts';
 import { openManage } from './manage';
 import { openPatient } from './patient';
-import { entry, host, loadWork, reset, S, sampleDoc, setEntry, useRoot, type Mode, type Recent } from './state';
+import { entry, host, loadSample, loadWork, reset, S, sampleDoc, sampleReady, setEntry, useRoot, type Mode, type Recent } from './state';
 
 const ENT: Record<Mode, [title: string, sub: string, flow: string[]]> = {
   moriya: ['シンプル', '投稿用の比較ペアや表紙と、投稿の依頼文を作る', ['撮影回', '目的', '写真', '仕上げ', '書き出し・依頼文']],
@@ -24,6 +24,8 @@ let who = '';
 /** 入口の絵は毎回同じなので、1 度だけ作る */
 const arts = new Map<Mode, { doc: Doc; pages: number }>();
 function art(m: Mode): string {
+  // 見本は院の患者の写真。そろうまで（ログイン前も）絵は出さない
+  if (!sampleReady()) return '';
   let a = arts.get(m);
   if (!a) {
     let doc = sampleDoc(builtinType(m === 'assistant' ? 'campaign' : 'face-pair')!);
@@ -58,10 +60,16 @@ export function showTop(error = '') {
   const logged = dbx.isLoggedIn();
   const noRoot = logged && error === dbx.NO_ROOT;
   const m = entry.mode;
+  // 見本の写真を裏で読む。そろったら、まだ TOP にいれば描き直す
+  if (logged && !sampleReady())
+    void loadSample(() => {
+      arts.clear();
+      if (document.querySelector('.ent')) showTop();
+    });
   const first = m === 'assistant' && !entry.clinicId;
   const recent = host.recent();
   const ent = (k: Mode) =>
-    `<button class="ent ${k === m ? 'on' : ''}" data-mode="${k}" aria-pressed="${k === m}"><h2>${ENT[k][0]}</h2><small>${ENT[k][1]}</small>${k === m ? `<span class="ent-art">${art(k)}</span>` : ''}</button>`;
+    `<button class="ent ${k === m ? 'on' : ''}" data-mode="${k}" aria-pressed="${k === m}"><h2>${ENT[k][0]}</h2><small>${ENT[k][1]}</small>${k === m && art(k) ? `<span class="ent-art">${art(k)}</span>` : ''}</button>`;
   const warn = (t: string) => `<p class="alert">${icon('warn', 18)}<span>${esc(t)}</span></p>`;
 
   // 検索の上の 1 段だけが、入口ごとに違う
