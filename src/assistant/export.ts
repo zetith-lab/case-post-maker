@@ -81,7 +81,6 @@ function copyHtml(): string {
   const none = ps.filter((x) => !x.row);
   return `${rows.length ? `<div class="copy">${texts.map(([k, v], i) => `<button data-copy="${i}" ${v ? '' : 'disabled'}><span><small style="display:block">${k}</small><span class="clip">${v ? esc(v) : '術式マスタに書かれていません'}</span></span>${icon('copy', 20)}</button>`).join('')}
       <button data-copy="all"><span>3 つまとめてコピー</span>${icon('copy', 20)}</button></div>` : ''}
-    ${rows.some((r) => !r.checked) ? `<small class="warn">「${rows.filter((r) => !r.checked).map((r) => esc(r.name)).join('」「')}」は、術式マスタで要確認になっています。貼る前に確かめてください</small>` : ''}
     ${none.map((x) => `<div class="opt"><span>${esc(x.token)}<small class="warn" style="display:block">術式マスタにありません</small></span><button class="ln s" data-proc="${esc(x.token)}">術式を選ぶ</button></div>`).join('')}
     ${!ps.length ? `<div class="opt"><span><small>この写真の術式</small></span><button class="ln s" data-proc="">術式を選ぶ</button></div>` : ''}`;
 }

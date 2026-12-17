@@ -43,13 +43,42 @@ export interface FreeText {
   pos: TextPos;
 }
 /** 表記の言葉づかい */
-export type LabelWord = 'en' | 'enja' | 'ja' | 'jashort' | 'sejutsu';
+export type LabelWord = string;
 export const LABEL_WORDS: { id: LabelWord; label: string }[] = [
   { id: 'en', label: 'BEFORE / AFTER 6M' },
   { id: 'enja', label: 'BEFORE / AFTER（術後6ヶ月）' },
   { id: 'ja', label: '術前 / 術後6ヶ月' },
   { id: 'jashort', label: '術前 / 6ヶ月' },
   { id: 'sejutsu', label: '施術前 / 施術後' },
+];
+/** 自分で足した時期ラベルの言葉（端末ごとに保存）。after は期間なし、afterP は {p}（6ヶ月など）入り */
+export interface CustomWord {
+  id: string;
+  name: string;
+  before: string;
+  after: string;
+  afterP: string;
+}
+const CWKEY = 'aligne-label-words-v1';
+export const customWords: CustomWord[] = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(CWKEY) || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+})();
+export const saveCustomWords = () => {
+  try {
+    localStorage.setItem(CWKEY, JSON.stringify(customWords));
+  } catch {
+    /* 保存できなくても動く */
+  }
+};
+/** 組み込みの言葉づかい＋自分で足したもの */
+export const allLabelWords = (): { id: LabelWord; label: string }[] => [
+  ...LABEL_WORDS,
+  ...customWords.map((c) => ({ id: c.id, label: `${c.name || '自分の言葉'}（${c.before} / ${c.afterP.replace('{p}', '6ヶ月')}）` })),
 ];
 /** 写真の上の見出し（2行まで。2行目を強調色にできる） */
 export interface Heading {
@@ -179,6 +208,14 @@ function periodJa(code: string): string | null {
 export function wordOf(w: LabelWord, label: string): string {
   if (w === 'en' || !label) return label;
   const t = label.trim();
+  const cw = customWords.find((x) => x.id === w);
+  if (cw) {
+    if (/^before$/i.test(t)) return cw.before;
+    const m = t.match(/^after\s*(.*)$/i);
+    const ja = periodJa(m ? m[1] : t);
+    if (!m && ja === null) return label;
+    return ja ? cw.afterP.replace('{p}', ja) : cw.after;
+  }
   if (/^before$/i.test(t)) return w === 'enja' ? 'BEFORE' : w === 'sejutsu' ? '施術前' : '術前';
   const m = t.match(/^after\s*(.*)$/i);
   const ja = periodJa(m ? m[1] : t);
@@ -309,7 +346,15 @@ export function summary(f: FinishSettings) {
 }
 
 // ---------- ロゴ（アプリに同梱。色はここで塗る） ----------
-export const LOGO_SHAPES = [
+export interface LogoShape {
+  id: string;
+  label: string;
+  file: string;
+  tint: boolean;
+  /** 自分で入れたロゴ（PNG の data URL。この端末にだけ保存） */
+  data?: string;
+}
+export const LOGO_SHAPES: LogoShape[] = [
   { id: 'yoko', label: '横組み', file: 'logo-yoko.png', tint: true },
   { id: 'tate1', label: '縦組み 1行', file: 'logo-tate1.png', tint: true },
   { id: 'tate3', label: '縦組み 3行', file: 'logo-tate3.png', tint: true },
@@ -317,6 +362,57 @@ export const LOGO_SHAPES = [
   { id: 'mark', label: 'マークだけ', file: 'logo-mark.png', tint: true },
   { id: 'brand', label: 'ブランド色', file: 'logo-brand.png', tint: false },
 ];
+const ULKEY = 'aligne-custom-logos-v1';
+const saveUserLogos = () => {
+  try {
+    localStorage.setItem(ULKEY, JSON.stringify(LOGO_SHAPES.filter((s) => s.data)));
+    return true;
+  } catch {
+    return false;
+  }
+};
+try {
+  const v = JSON.parse(localStorage.getItem(ULKEY) || '[]');
+  if (Array.isArray(v)) for (const s of v) if (s?.id && s.data && !LOGO_SHAPES.some((x) => x.id === s.id)) LOGO_SHAPES.push(s);
+} catch {
+  /* 読めなければ組み込みだけ */
+}
+/** 端末の画像（PNG/SVG など）を、長辺 600px の PNG にしてロゴに加える。保存できなければ null */
+export async function addUserLogo(file: File, label: string, tint: boolean): Promise<LogoShape | null> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = () => rej(new Error('画像を読めません'));
+      i.src = url;
+    });
+    const w0 = img.naturalWidth || 600;
+    const h0 = img.naturalHeight || 600;
+    const k = /svg/i.test(file.type) ? 600 / Math.max(w0, h0) : Math.min(1, 600 / Math.max(w0, h0));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w0 * k));
+    c.height = Math.max(1, Math.round(h0 * k));
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    const s: LogoShape = { id: 'u' + Math.random().toString(36).slice(2, 8), label: label || file.name.replace(/\.[^.]+$/, ''), file: '', tint, data: c.toDataURL('image/png') };
+    LOGO_SHAPES.push(s);
+    if (!saveUserLogos()) {
+      LOGO_SHAPES.pop();
+      return null;
+    }
+    return s;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+export function removeUserLogo(id: string) {
+  const i = LOGO_SHAPES.findIndex((s) => s.id === id && s.data);
+  if (i < 0) return;
+  LOGO_SHAPES.splice(i, 1);
+  logoCache.delete(id);
+  ready.delete(id);
+  saveUserLogos();
+}
 const logoCache = new Map<string, Promise<HTMLImageElement | null>>();
 /** ロゴ画像を読む。まだアプリに入っていなければ null */
 export function loadLogo(base: string, id: string): Promise<HTMLImageElement | null> {
@@ -329,7 +425,7 @@ export function loadLogo(base: string, id: string): Promise<HTMLImageElement | n
           const img = new Image();
           img.onload = () => res(img);
           img.onerror = () => res(null);
-          img.src = `${base}logos/${s.file}`;
+          img.src = s.data ?? `${base}logos/${s.file}`;
         });
     logoCache.set(id, p);
   }

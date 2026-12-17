@@ -5,6 +5,7 @@
  */
 import type { LabelWord, Place } from './finish';
 import type { MasterRow } from './master';
+import { CLINIC_ADDRESS, OFFICIAL_DOCTORS } from './zetith-data';
 
 export interface Clinic {
   id: string;
@@ -22,6 +23,8 @@ export interface Clinic {
   /** 投稿の最後に付ける文の型。{names} などを術式マスタの中身に置き換える */
   format: string;
   hashtags: string;
+  /** 院の住所（公式サイトより。{address} で使える） */
+  address: string;
   /** 住所・予約の案内など */
   footer: string;
   /** Dropbox の症例写真フォルダ（例: 症例写真 や チーム/福岡/症例写真）。空なら自動で探す */
@@ -64,6 +67,7 @@ export const PLACEHOLDERS: [string, string][] = [
   ['{doctor}', '担当医（名前・アカウント）'],
   ['{handle}', '院のアカウント'],
   ['{progress}', '経過（術後6ヶ月など）'],
+  ['{address}', '院の住所'],
   ['{footer}', '住所・案内'],
   ['{hashtags}', 'ハッシュタグ'],
 ];
@@ -79,6 +83,7 @@ const clinic = (id: string, name: string, handle: string, match: string, o: Part
   format: DEFAULT_FORMAT,
   hashtags: '',
   footer: '',
+  address: CLINIC_ADDRESS[id] ?? '',
   root: '',
   ...o,
 });
@@ -115,7 +120,22 @@ const write = (k: string, v: unknown) => {
 /** 以前の初期値で銀座院に守屋先生のアカウントが入っていたのを、院のアカウントに直す（自分で書き換えた値はそのまま） */
 const fixHandle = (c: Clinic): Clinic => (c.id === 'ginza' && c.handle === 'zetith.aki' ? { ...c, handle: 'zetith_official' } : c);
 export let clinics: Clinic[] = read(CKEY, seedClinics).map((c) => fixHandle({ ...clinic(c.id, c.name, c.handle, c.match), ...c }));
-export let doctors: Doctor[] = read(DKEY, () => [] as Doctor[]);
+const SKEY = 'aligne-doctors-seeded-v1';
+/** 公式サイトの医師一覧（zetith-data.ts）を、まだ入っていない人だけ足す。消した人は戻さない */
+function withOfficialDoctors(list: Doctor[]): Doctor[] {
+  const seen = read<string[]>(SKEY, () => []);
+  const out = [...list];
+  for (const o of OFFICIAL_DOCTORS) {
+    const id = 'off-' + o.key;
+    if (seen.includes(id) || out.some((d) => d.id === id)) continue;
+    out.push({ id, name: o.name, title: o.title, clinicId: o.clinics[0] ?? '', handle: o.handle, photo: '' });
+    seen.push(id);
+  }
+  write(SKEY, seen);
+  return out;
+}
+export let doctors: Doctor[] = withOfficialDoctors(read(DKEY, () => [] as Doctor[]));
+write(DKEY, doctors);
 let active = read(AKEY, () => ({ clinic: 'ginza', doctor: '' }));
 
 export const saveClinics = () => write(CKEY, clinics);
@@ -188,6 +208,7 @@ export function captionText(c: Clinic, rows: MasterRow[], o: { doctor?: Doctor |
     '{doctor}': doc,
     '{handle}': c.handle ? `@${c.handle.replace(/^@/, '')}` : '',
     '{progress}': o.progress ?? '',
+    '{address}': (c.address ?? '').trim(),
     '{footer}': c.footer.trim(),
     '{hashtags}': c.hashtags.trim(),
   };
