@@ -392,9 +392,13 @@ function matchFace(a: Analysis, b: Analysis, base: Mat, kind: Kind): Mat | null 
   if (la < 10 || lb < 10) return null;
   // 横顔などは目の位置の検出がずれやすいので、目〜顎先・頭の高さ・顔の幅の比のまん中を使う（1 つが外れても大きさが狂わない）
   const ratios = [lb / la];
-  const ha = a.chin - headTop(a, kind), hb = b.chin - headTop(b, kind);
-  if (ha > 10 && hb > 10) ratios.push(hb / ha);
-  if (a.box.w > 10 && b.box.w > 10) ratios.push(b.box.w / a.box.w);
+  // 横顔は、頭の高さ（ヘアバンド・前髪・髪のふくらみで変わる）と顔検出の枠の幅（髪・首を含んでばらつく）が
+  // 術前・術後でそろって外れやすく、まん中の値まで引っぱられるので使わない（目〜顎先だけで合わせる）
+  if (kind !== 'profile') {
+    const ha = a.chin - headTop(a, kind), hb = b.chin - headTop(b, kind);
+    if (ha > 10 && hb > 10) ratios.push(hb / ha);
+    if (a.box.w > 10 && b.box.w > 10) ratios.push(b.box.w / a.box.w);
+  }
   ratios.sort((x, y) => x - y);
   const r = ratios.length === 2 ? Math.sqrt(ratios[0] * ratios[1]) : ratios[Math.floor(ratios.length / 2)];
   const k = scaleOf(base) * r;
