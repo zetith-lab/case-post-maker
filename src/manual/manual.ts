@@ -42,7 +42,9 @@ export interface ManualOptions {
    * 失敗は reject（message をそのまま知らせる）。使う人がやめたときは AbortError で reject（何も知らせない）。
    * 明るさ・色味を使っていれば、この前に一度だけ注意を出し doc.toneWarned を立てる。画像は読み込み済み
    */
-  onExport(doc: Doc): Promise<void>;
+  onExport(doc: Doc, o?: { dropbox: boolean }): Promise<void>;
+  /** 「Dropbox にも保存する」を出すか。患者フォルダが分かる作品（doc.patientPath あり）のときだけ true を返す */
+  canSaveToDropbox?(doc: Doc): boolean;
 }
 
 const SIDE_KEY = 'aligne-manual-ui-v1';
@@ -72,6 +74,7 @@ export function openManual(opts: ManualOptions): void {
         <button class="mn-ib" data-do="multi" aria-label="複数を選ぶ" title="複数を選ぶ（Shift を押しながらでも選べます）">${ic('group')}</button>
         <button class="mn-ib" data-do="side" aria-label="右の設定を開く・閉じる" title="右の設定を開く・閉じる">${ic('side')}</button>
       </div>
+      <label class="mn-dbx" hidden><input type="checkbox" data-dbx>Dropbox にも保存</label>
       <button class="mn-ok" data-do="export">${ic('share', 18)}書き出し</button>
     </header>
     <nav class="mn-rail" aria-label="追加">
@@ -529,6 +532,14 @@ export function openManual(opts: ManualOptions): void {
     export: () => void doExport(),
   };
   const exportBtn = $<HTMLButtonElement>('[data-do="export"]');
+  // 患者フォルダが分かる作品だけ「Dropbox にも保存」を出す（選びは端末に覚える）
+  const DBX_KEY = 'aligne-manual-dropbox-v1';
+  const dbxBox = $<HTMLInputElement>('[data-dbx]');
+  const dbxRow = dbxBox.parentElement as HTMLElement;
+  dbxBox.checked = localStorage.getItem(DBX_KEY) === '1';
+  dbxBox.addEventListener('change', () => localStorage.setItem(DBX_KEY, dbxBox.checked ? '1' : '0'));
+  const syncDbx = () => void (dbxRow.hidden = !(opts.canSaveToDropbox?.(ed.doc) ?? false));
+  syncDbx();
   const doExport = async () => {
     if (exportBtn.disabled) return;
     ed.commit();
@@ -551,7 +562,8 @@ export function openManual(opts: ManualOptions): void {
     const n = lost.photos.length + lost.images.length + lost.logos.length;
     if (n && !(await ask(el, { title: `読み込めていないものが ${n} 個あります`, text: 'このまま書き出すと、その写真や画像は抜けます。', ok: 'このまま書き出す', cancel: '戻って直す' }))) return;
     try {
-      await sendButton(exportBtn, () => opts.onExport(out()));
+      syncDbx();
+      await sendButton(exportBtn, () => opts.onExport(out(), { dropbox: !dbxRow.hidden && dbxBox.checked }));
     } catch (e) {
       if ((e as Error)?.name === 'AbortError') exportBtn.classList.remove('m-shake', 'm-invalid');
       else toast((e as Error)?.message || '書き出せませんでした。もう一度お試しください', { error: true, ms: 5000 });
