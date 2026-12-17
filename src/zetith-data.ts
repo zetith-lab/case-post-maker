@@ -1,6 +1,7 @@
 /**
  * ゼティスビューティークリニック公式サイト（https://zetithbeautyclinic.com/ja-jp/）の公開情報より（2026-12 調べ）。
- * Instagram ID は各医師のプロフィールページに載っていたものだけ。載っていない・確認できないものは空（設定画面で入力できる）。
+ * Instagram ID は各医師のプロフィールページに載っていたもの（木塚先生は院から教わったもの）。
+ * 載せるのは Instagram ID のある医師だけ。中村先生・静脈瘤クリニック・歯科は載せない（2026-12-17 院の指示）。
  * 医師ページ: https://zetithbeautyclinic.com/ja-jp/doctors/<名前>/ ／ 院ページ: https://zetithbeautyclinic.com/ja-jp/clinics/<院>/
  */
 
@@ -30,11 +31,7 @@ export const OFFICIAL_DOCTORS: OfficialDoctor[] = [
   D('tachibana', '橘 澄', '銀座院 院長', ['ginza'], 'dr.kiyomi_t.zetith'),
   D('ogawa', '小川 悟史', '銀座院 副院長', ['ginza'], 'zetith_ogawa'),
   D('moriya', '守屋 亜妃', '銀座院 医師', ['ginza'], 'zetith.aki'),
-  D('nakamura', '中村 宏光', '銀座院 医師', ['ginza'], 'zetith_nakamura'),
-  D('nomura', '野村 直人', '麻酔科専門医', ['ginza']),
-  D('takanashi', '髙梨 遼', '銀座院 非常勤医師', ['ginza']),
-  D('kizuka', '木塚 雄一郎', '銀座院 非常勤医師', ['ginza']),
-  D('kiribuchi', '桐渕 英人', '銀座院 非常勤医師', ['ginza']),
+  D('kizuka', '木塚 雄一郎', '銀座院 非常勤医師', ['ginza'], 'zetith_kizuka'),
   D('soejima', '副島 直人', '新宿院 院長', ['shinjuku'], 'soejima_zetith'),
   D('arai', '新井 佑梨', '新宿院 医師', ['shinjuku'], 'zetith.yuri'),
   D('hayashi', '林 みどり', '新宿院 非常勤医師', ['shinjuku'], 'dr__midori'),
@@ -42,11 +39,5 @@ export const OFFICIAL_DOCTORS: OfficialDoctor[] = [
   D('kusumoto', '楠本 拓哉', '大阪心斎橋院 院長', ['osaka'], 'zetith.kusumoto'),
   D('yamada', '山田 真由香', '大阪院 医師', ['osaka'], 'zetith.mayuka_yamada'),
   D('uekihara', '上木原 達哉', '非常勤医師（大阪・福岡）', ['osaka', 'fukuoka'], 'dr_uekihara'),
-  D('tong', '佟 暁寧', '大阪静脈瘤クリニック 院長', ['osaka'], 'zetith.tong'),
   D('hane', '羽根 和秀', '福岡院 院長', ['fukuoka'], 'zetith_hane'),
-  // 歯科（ゼティスデンタルクリニック銀座）。プロフィールを確認できていないので ID は空
-  D('sakuma', '佐久間 絢子', '審美歯科 院長', ['ginza']),
-  D('goto', '後藤 梨杏', '歯科医師', ['ginza']),
-  D('uozumi', '魚住 周平', '歯科医師', ['ginza']),
-  D('yajima', '矢嶋 愛加', '歯科医師', ['ginza']),
 ];
