@@ -243,6 +243,22 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
       g.drawImage(renderSide(work[ow], tf(ow), CW, CH, cellXfer(work, ow, strength), { ...o, blurOn: false, labels: false, border: null }, '', layout), 0, 0);
       g.globalAlpha = 1;
     }
+    // 投稿の帯の位置の目安（画面だけ。書き出しには入らない）
+    if (ctx.win) {
+      const y0 = ctx.win.y * CH, y1 = (ctx.win.y + ctx.win.h) * CH;
+      g.save();
+      g.fillStyle = 'rgba(28,40,90,.30)';
+      g.fillRect(0, 0, CW, y0);
+      g.fillRect(0, y1, CW, CH - y1);
+      g.strokeStyle = 'rgba(255,255,255,.75)';
+      g.lineWidth = Math.max(1, CW / 300);
+      g.setLineDash([CW / 60, CW / 90]);
+      g.beginPath();
+      if (y0 > 0) (g.moveTo(0, y0), g.lineTo(CW, y0));
+      if (y1 < CH) (g.moveTo(0, y1), g.lineTo(CW, y1));
+      g.stroke();
+      g.restore();
+    }
     // ぼかしの枠（目元を開いている時だけ、選んだ写真に出す）
     if (tab === 'eye' && w === sel) {
       const s = scaleOf(M);

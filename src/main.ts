@@ -1059,8 +1059,20 @@ function previewOf(item: F.Item, maxW = 520) {
   const scale = Math.min(1, maxW / (fin.size.w * (item.kind === 'singles' ? 2.05 : 1)), (item.kind === 'reel' ? 700 : 900) / fin.size.h);
   const outs = F.renderItem(item, fin, base(), scale);
   const wrap = h(`<div class="pv ${item.kind === 'singles' ? 'duo' : ''}"></div>`);
-  outs.forEach((c) => wrap.append(c));
+  outs.forEach((c) => wrap.append(item.kind === 'reel' ? c : bandGuide(c)));
   return wrap;
+}
+
+/**
+ * 投稿1枚（1080×1350）のとき、いつも上下に乗る帯の位置の目安（点線と薄い影）をプレビューに重ねる。
+ * 画面に重ねるだけで、書き出す画像には入らない。帯を置く機能ではない。
+ */
+function bandGuide(c: HTMLCanvasElement): HTMLElement {
+  if (fin.size.w !== 1080 || fin.size.h !== 1350) return c;
+  const t = (F.POST_VIEW.top / 1350) * 100, b = (F.POST_VIEW.bottom / 1350) * 100;
+  const g = h(`<span class="bandg"><i class="bg-top" style="height:${t}%"></i><i class="bg-bot" style="top:${b}%"></i><em style="top:${t}%">帯の目安</em></span>`);
+  g.prepend(c);
+  return g;
 }
 
 function showSuggest() {
@@ -1655,7 +1667,7 @@ function editItem(item: F.Item, back: () => void, part = 0) {
     colorMatch: settings.colorMatch,
     blurSize: settings.blurSize,
     // 枠線は仕上げで合成後に描く（調整画面では描かない）。表記は上で言葉を直したものをそのまま
-    opts: (label) => ({ ...F.toOptions(fin, base(), label), afterLabel: label, border: null }),
+    opts: (label) => ({ ...F.toOptions(fin, base(), label), afterLabel: label, border: null, labelWin: k.win }),
     setColorMatch: (v) => {
       settings.colorMatch = v;
       saveSettings(settings);
@@ -1752,6 +1764,7 @@ async function showFinish() {
     <label class="slrow">${icon('text', 16)}<span>大きさ</span><input type="range" id="labSize" min="0.5" max="2" step="0.05" value="${fin.label.scale}"><small>${Math.round(fin.label.scale * 100)}%</small></label>
     ${swatches(fin.label.color, 'data-labc')}
     <div class="chips wrap">${posL.map(([v, t]) => `<button class="chip ${fin.label.position === v ? 'on' : ''}" data-labp="${v}">${t}</button>`).join('')}</div>
+    ${F.viewWindow(fin) ? `<div class="sublab">下の高さ（投稿の帯に合わせる）</div><div class="chips"><button class="chip ${fin.label.edge !== 'photo' ? 'on' : ''}" data-ledge="band">帯の上</button><button class="chip ${fin.label.edge === 'photo' ? 'on' : ''}" data-ledge="photo">写真の下端</button></div>` : ''}
     <div class="chips">${F.FONTS.map((f) => `<button class="chip ${fin.label.font === f.css ? 'on' : ''}" data-font="${f.id}" style="font-family:${f.css.replace(/"/g, '&quot;')}">${f.label}</button>`).join('')}</div>`;
   const borderPanel = `<label class="slrow">${icon('frame', 16)}<span>太さ</span><input type="range" id="bw" min="0" max="40" step="1" value="${fin.border.width}"><small>${fin.border.width}px</small></label>
     ${swatches(fin.border.color, 'data-bc')}`;
@@ -1981,6 +1994,7 @@ async function showFinish() {
   range('tgsz', (v) => (fin.tags.size = v));
   bindColor('data-labc', (c) => (fin.label.color = c));
   $$<HTMLButtonElement>('[data-labp]').forEach((b) => (b.onclick = () => ((fin.label.position = b.dataset.labp as LabelPos), update())));
+  $$<HTMLButtonElement>('[data-ledge]').forEach((b) => (b.onclick = () => ((fin.label.edge = b.dataset.ledge as 'band' | 'photo'), update())));
   $$<HTMLButtonElement>('[data-font]').forEach((b) => (b.onclick = () => ((fin.label.font = F.FONTS.find((f) => f.id === b.dataset.font)!.css), update())));
   range('bw', (v) => (fin.border.width = v));
   bindColor('data-bc', (c) => (fin.border.color = c));

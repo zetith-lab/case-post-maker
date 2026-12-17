@@ -29,6 +29,15 @@ export const LAYOUT: Record<
   tb: { label: '上下（解説・価格ページ用）', w: 1080, h: 1080, cols: 1, head: 0.8, top: 0.06, face: 0.4, eye: 0.4, faceAori: 0.34, eyeAori: 0.26 },
 };
 
+/**
+ * 投稿1枚（1080×1350 に帯が上下に乗る）の、帯に隠れない範囲（finish.ts の viewWindow）に置くときの大きさ・位置。
+ * 割合は「帯に隠れない範囲の高さ」に対するもの。守屋先生の投稿（顔全体が写る比較ペア 5 件の表紙）の実測の平均:
+ *   頭頂部（髪を含む）〜顎先 ≒ 範囲の高さとほぼ同じ（約 830px）、頭頂部は範囲の上端より少し上（上の帯に少し隠れる）、
+ *   顎先は範囲の下端のすぐ上（範囲の 95%）、目は範囲のほぼ真ん中（46%）、目〜顎先 ≒ 範囲の 49%。
+ */
+export type Fit = Pick<(typeof LAYOUT)['lr'], 'head' | 'top' | 'face' | 'eye' | 'faceAori' | 'eyeAori'>;
+export const POST_FIT: Fit = { head: 1.0, top: -0.05, face: 0.49, eye: 0.46, faceAori: 0.42, eyeAori: 0.42 };
+
 /** 向きごとの顔の大きさの補正（1 = そのまま）。あとで設定画面から変えられるようにする */
 export type Kind = 'front' | 'oblique' | 'profile' | 'aori';
 export const ANGLE_SCALE: Record<Kind, number> = { front: 1, oblique: 1, profile: 1, aori: 1 };
@@ -42,6 +51,8 @@ export interface LabelStyle {
   position: 'auto' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
   font: string;
   shadow: boolean;
+  /** 下に置くときの高さ。band = 帯の上（帯に隠れない範囲の下端）/ photo = 写真の下端。帯に隠れない範囲があるときだけ効く */
+  edge?: 'band' | 'photo';
   /** text = 文字だけ / pill = 角丸の地に文字（新宿の BEFORE・AFTER（術後6ヶ月）など） */
   shape?: 'text' | 'pill';
   /** pill の地の色 */
@@ -93,6 +104,8 @@ export interface Options {
   angleScale?: Partial<Record<Kind, number>>;
   /** BEFORE / AFTER の表記の見た目（一部だけ指定可） */
   labelStyle?: Partial<LabelStyle>;
+  /** 帯に隠れない範囲（枠の高さに対する割合）。時期ラベルを「帯の上」に置くときに使う */
+  labelWin?: { y: number; h: number } | null;
   /** 1枚ごとのまわりの枠線 */
   border?: Border | null;
   /** 背景の黒さ（0 = 写真のまま、1 = 黒幕を真っ黒に）。blackBg のときだけ効く。省略時は 1 */
@@ -242,8 +255,9 @@ function baseMatrix(
   CW: number,
   CH: number,
   angleScale?: Partial<Record<Kind, number>>,
+  fit?: Fit,
 ): Mat {
-  const L = LAYOUT[layout];
+  const L = { ...LAYOUT[layout], ...fit };
   const kind = kindOf(angle) as Kind;
   const f = faceFrame(a);
   if (!f) {
@@ -361,10 +375,11 @@ export function sideMatrix(
   CH: number,
   angleScale?: Partial<Record<Kind, number>>,
   group?: Side[],
+  fit?: Fit,
 ): Mat {
   // 自動の位置合わせ（術後を術前の顔に重ねる）までは共通。手での調整は写真ごとに独立（ほかの写真は動かない）
   const b = p.before.shot.a;
-  const solo = (a: Analysis) => (p.part ? partMatrix(a, p.part, CW, CH) : null) ?? baseMatrix(a, p.angle, layout, CW, CH, angleScale);
+  const solo = (a: Analysis) => (p.part ? partMatrix(a, p.part, CW, CH) : null) ?? baseMatrix(a, p.angle, layout, CW, CH, angleScale, fit);
   const base = solo(b);
   const auto = (a: Analysis): Mat => {
     if (a === b) return base;
@@ -654,7 +669,10 @@ export function renderSide(
     const right = pos.endsWith('right');
     c.textAlign = right ? 'right' : 'left';
     const x = right ? CW - pad : pad;
-    const y = pos.startsWith('top') ? pad + fs : CH - pad;
+    // 帯の上: 帯に隠れない範囲の内側に置く（上なら範囲の上端の下、下なら範囲の下端の上）
+    const lw = st.edge !== 'photo' ? opt.labelWin : null;
+    const yTop = lw ? lw.y * CH : 0, yBot = lw ? (lw.y + lw.h) * CH : CH;
+    const y = pos.startsWith('top') ? yTop + pad + fs : yBot - pad;
     if (st.shape === 'pill') {
       // 角丸の地に文字（地の色は pillColor、文字は color）
       const f2 = Math.round(fs * 0.72);
@@ -662,7 +680,7 @@ export function renderSide(
       const tw = c.measureText(label).width;
       const ph = Math.round(f2 * 1.7), pw = Math.round(tw + f2 * 1.6);
       const px = right ? CW - pad - pw : pad;
-      const py = pos.startsWith('top') ? pad : CH - pad - ph;
+      const py = pos.startsWith('top') ? yTop + pad : yBot - pad - ph;
       c.shadowBlur = 0;
       c.fillStyle = st.pillColor ?? 'rgba(20,24,28,.72)';
       roundRect(c, px, py, pw, ph, ph / 2);
