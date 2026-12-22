@@ -1,5 +1,7 @@
 /** ③ 画面の状態（作品・選択・取り消し）。作品はイミュータブルなので、丸ごと積むだけで取り消せる */
 import type { Doc, Layer, Page, PhotoLayer, RenderCtx } from '../doc/types';
+import { eyeBase, eyeTunes, setEyeTunes } from '../doc/model';
+import type { EyeTune } from '../doc/model';
 import { clamp, docToneUsed, evenPairs, followSize, mapLayers, mapPage } from './ops';
 
 /** round = 撮影回（写真選びを期間ごとに分ける見出し。同じ文字なら同じ回）、angle = 向きの名前。どちらも無くてよい */
@@ -19,6 +21,10 @@ export class Ed {
   multi = false;
   /** 枠の中で写真を動かしているレイヤー */
   crop: string | null = null;
+  /** 写真の上で目元ぼかしの楕円を直しているレイヤー（使うときは blurring を見る） */
+  blur: string | null = null;
+  /** 直す目（0・1 = 片方ずつ、null = 両目一緒） */
+  eye: number | null = null;
   /** その場で打ち直している文字レイヤー */
   editing: string | null = null;
   private hist: Snap[];
@@ -44,6 +50,12 @@ export class Ed {
   }
   layer(id: string | null): Layer | undefined {
     return id ? this.page.layers.find((l) => l.id === id) : undefined;
+  }
+
+  /** 目元ぼかしの楕円を写真の上に出している写真欄。選び直す・ぼかしを切るなどしたら出さない */
+  get blurring(): PhotoLayer | null {
+    const l = this.layer(this.blur);
+    return l?.kind === 'photo' && l.blurEyes && l.shotId && !this.crop && !this.editing && this.sel.size === 1 && this.sel.has(l.id) ? l : null;
   }
 
   /* ---------- 変更 ---------- */
@@ -148,6 +160,7 @@ export class Ed {
    * - 明るさ・色味・色合わせ: いつも同じ値
    * - 位置・大きさ・傾き: link のとき、変わった分だけ同じように動かす（枠の大きさは put で）
    * - ぼかし・背景・枠・ラベルの形: link のとき同じ値（ラベルの文字はそれぞれ）
+   * - ぼかしの楕円: link のとき、大きさは同じ倍率、位置はそれぞれの目の位置から同じだけずらす
    * 相手は別のページにいることもある（1 枚ずつの書き出し）ので、作品全体から探す。
    */
   editPhoto(ids: Iterable<string>, f: (l: PhotoLayer) => PhotoLayer, live = false) {
@@ -170,6 +183,8 @@ export class Ed {
           };
         }
         if (a.blurEyes !== b.blurEyes) m.blurEyes = b.blurEyes;
+        if (a.blurStrength !== b.blurStrength) m.blurStrength = b.blurStrength;
+        if (a.blurs !== b.blurs || a.blurScale !== b.blurScale) Object.assign(m, this.followBlur(a, b, m));
         if (a.blackBg !== b.blackBg) m.blackBg = b.blackBg;
         if (a.part !== b.part) m.part = b.part;
         if (a.radius !== b.radius) m.radius = b.radius;
@@ -181,5 +196,46 @@ export class Ed {
       pages = pages.map((p) => (p.layers.some((l) => l.id === id || (l.kind === 'photo' && a.pairId && l.pairId === a.pairId)) ? { ...p, layers: p.layers.map(one) } : p));
     }
     this.setDoc({ ...this.doc, pages }, live);
+  }
+
+  /* ---------- 目元ぼかしの楕円 ---------- */
+  private eyesBase(l: PhotoLayer) {
+    const s = l.shotId ? this.ctx.photo(l.shotId) : undefined;
+    return s ? eyeBase(s) : null;
+  }
+  /** 今の楕円（自動の大きさ・位置から見た値）。写真がない・目が見つからず手でも置いていなければ空 */
+  tunes(l: PhotoLayer): EyeTune[] {
+    const b = this.eyesBase(l);
+    return b ? eyeTunes(l, b) : [];
+  }
+  /** 目を自動で見つけられた写真か */
+  hasAutoEyes(l: PhotoLayer): boolean {
+    return !!this.eyesBase(l)?.eyes.length;
+  }
+  withTunes(l: PhotoLayer, t: EyeTune[]): PhotoLayer {
+    const b = this.eyesBase(l);
+    return b ? setEyeTunes(l, b, t) : l;
+  }
+  /** a → b と直したのに合わせて、ペアの相手 m の楕円も直す */
+  private followBlur(a: PhotoLayer, b: PhotoLayer, m: PhotoLayer): PhotoLayer {
+    const A = this.tunes(a), B = this.tunes(b), t = this.tunes(m);
+    const sized = B.some((x, i) => A[i] && (Math.abs(A[i].w - x.w) > 1e-6 || Math.abs(A[i].h - x.h) > 1e-6));
+    if (!t.length) return sized ? { ...m, blurScale: b.blurScale } : m;
+    return this.withTunes(m, t.map((x, i) => {
+      const p = A[i], q = B[i] ?? B[0];
+      const size = sized && q ? { w: q.w, h: q.h } : {};
+      return p && B[i] ? { ...x, ...size, dx: x.dx + B[i].dx - p.dx, dy: x.dy + B[i].dy - p.dy } : { ...x, ...size };
+    }));
+  }
+  /** 自動の位置・大きさに戻す（link ならペアの相手も）。目が見つからない写真は、置いた位置のまま大きさだけ戻す（目が出てしまわないように） */
+  resetBlur(ids: Iterable<string>) {
+    const set = new Set(ids);
+    const pairs = new Set(this.page.layers.flatMap((l) => (this.link && set.has(l.id) && l.kind === 'photo' && l.pairId ? [l.pairId] : [])));
+    const one = (l: Layer): Layer => {
+      if (l.kind !== 'photo' || !(set.has(l.id) || (l.pairId && pairs.has(l.pairId)))) return l;
+      const n = { ...l, blurs: undefined, blurScale: undefined };
+      return !l.shotId || this.hasAutoEyes(l) ? n : { ...this.withTunes(l, this.tunes(l).map((t) => ({ ...t, w: 1, h: 1 }))), blurScale: undefined };
+    };
+    this.setDoc({ ...this.doc, pages: this.doc.pages.map((p) => ({ ...p, layers: p.layers.map(one) })) });
   }
 }

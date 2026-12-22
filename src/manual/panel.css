@@ -1,0 +1,43 @@
+/* ③ 右の設定：目的ごとのまとまり（mn-cat）と、目元ぼかしの楕円。色の変数は manual.css の .mn */
+.mn-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding-bottom: 12px; }
+.mn .mn-quick .mn-chip { justify-content: center; min-height: 44px; padding: 0 4px; }
+.mn-cat { border-top: 1px solid var(--m-sf2); }
+.mn-cat summary { list-style: none; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0; box-sizing: border-box; cursor: pointer; }
+.mn-cat summary::-webkit-details-marker { display: none; }
+.mn-cat summary > svg { flex: none; margin-left: -4px; color: var(--m-mu); transition: transform var(--m-mid) var(--m-ease); }
+.mn-cat[open] summary > svg { transform: rotate(90deg); }
+.mn-cat-i { flex: none; display: grid; color: var(--m-mu); }
+.mn-cat[open] .mn-cat-i { color: var(--m-fg); }
+.mn-cat-t { flex: 1 1 auto; min-width: 0; display: grid; gap: 4px; line-height: 1.35; }
+.mn-cat-t b { font-size: 14px; font-weight: 600; }
+.mn-cat-n { flex: 0 1 auto; max-width: 40%; font-size: 12px; line-height: 1.4; text-align: right; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mn-cat-n em { font-style: normal; color: var(--m-ac); }
+.mn-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
+.mn-cat .mn-sec-b { padding-bottom: 16px; }
+.mn-order { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mn-in { display: grid; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--m-sf2); }
+.mn-in > * { min-width: 0; }
+.mn .mn-in .mn-row { grid-template-columns: 68px minmax(0, 1fr); }
+.mn .mn-in .mn-row.sl { grid-template-columns: 68px minmax(0, 1fr) 62px; }
+.mn .mn-chip.wide { width: 100%; min-height: 44px; justify-content: center; }
+.mn-warn { margin: 0; font-size: 13px; line-height: 1.6; }
+.mn-warn svg { vertical-align: -3px; margin-right: 4px; color: var(--m-ac); }
+
+/* 写真の上の、目元ぼかしの楕円 */
+.mn-eye { position: absolute; box-sizing: border-box; border-radius: 50%; border: 2px dashed rgba(255, 255, 255, .85); cursor: move; pointer-events: auto; touch-action: none; }
+.mn-eye.on { border: 2px solid var(--m-ac); }
+.mn-eh { position: absolute; width: 16px; height: 16px; margin: -8px; border-radius: 50%; background: #fff; border: 2px solid var(--m-ac); pointer-events: auto; touch-action: none; }
+/* 押せる範囲は外側へだけ広げる（内側へ広げると、小さい楕円のまん中をつかめない） */
+.mn-eh::before { content: ""; position: absolute; inset: -14px; }
+.mn-eh.l::before { right: 0; }
+.mn-eh.r::before { left: 0; }
+.mn-eh.t::before { bottom: 0; }
+.mn-eh.b::before { top: 0; }
+.mn-eh.l, .mn-eh.r { top: 50%; cursor: ew-resize; }
+.mn-eh.t, .mn-eh.b { left: 50%; cursor: ns-resize; }
+.mn-eh.l { left: -8px; }
+.mn-eh.r { left: calc(100% + 8px); }
+.mn-eh.t { top: -8px; }
+.mn-eh.b { top: calc(100% + 8px); }
+@media (max-width: 560px) { .mn-blurbar span { font-size: 12px; } }
+@media (prefers-reduced-motion: reduce) { .mn-cat summary > svg { transition: none; } }

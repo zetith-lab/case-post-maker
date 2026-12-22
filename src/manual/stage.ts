@@ -1,5 +1,8 @@
 /** 真ん中のキャンバス: 描く・押して選ぶ・動かす・大きさ・回転・目安線・拡大縮小・その場で文字を打つ */
-import type { Doc, Layer, Page, RenderCtx, TextLayer } from '../doc/types';
+import { blurEllipses, eyeBase, eyeRef } from '../doc/model';
+import { photoMatrix } from '../doc/render';
+import { apply, scaleOf } from '../render';
+import type { Doc, Layer, Page, PhotoLayer, RenderCtx, TextLayer } from '../doc/types';
 import { renderPage } from './deps';
 import { esc, ic } from './dom';
 import { aabb, clamp, fitText, hit, isLine, mapLayers, moveBy, normDeg, rot, rotateAbout, scaleAbout, setEdge, union } from './ops';
@@ -8,6 +11,8 @@ import type { Ed } from './state';
 
 const PAD = 56;
 const MAX_PX = 9e6;
+/** 目元ぼかしの大きさの倍率の範囲（右の設定のスライダーも同じ） */
+export const EYE_MIN = 0.3, EYE_MAX = 4;
 type Edge = 'l' | 'r' | 't' | 'b';
 interface Gesture {
   /** 動かす前のページ。途中の値は必ずここから計算する */
@@ -41,14 +46,16 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
   const el = document.createElement('div');
   el.className = 'mn-stage';
   el.innerHTML = `<div class="mn-pad"><div class="mn-page"><canvas></canvas><div class="mn-ov"><div class="mn-deco"></div></div></div></div>
-    <div class="mn-crop" hidden><span>写真をドラッグして動かす</span><button data-crop-ok>${ic('check', 16)}完了</button></div>`;
+    <div class="mn-crop" hidden><span>写真をドラッグして動かす</span><button data-crop-ok>${ic('check', 16)}完了</button></div>
+    <div class="mn-crop mn-blurbar" hidden><span>楕円を動かす・端を引いて大きさを変える</span><button>${ic('check', 16)}完了</button></div>`;
   const pad = el.querySelector<HTMLElement>('.mn-pad')!;
   const pageEl = el.querySelector<HTMLElement>('.mn-page')!;
   const cv = pageEl.querySelector('canvas')!;
   const ov = pageEl.querySelector<HTMLElement>('.mn-ov')!;
   /** 枠・目安線だけを描き直す入れ物（文字の欄は外さない。外すと入力が終わってしまう） */
   const deco = ov.querySelector<HTMLElement>('.mn-deco')!;
-  const cropBar = el.querySelector<HTMLElement>('.mn-crop')!;
+  const cropBar = el.querySelector<HTMLElement>('.mn-crop:not(.mn-blurbar)')!;
+  const blurBar = el.querySelector<HTMLElement>('.mn-blurbar')!;
   const g2 = cv.getContext('2d')!;
 
   /* ---------- 大きさ ---------- */
@@ -154,11 +161,41 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       `<i class="mn-hd rot" data-h="rot">${ic('rotate', 16)}</i>`
     );
   };
+  /** 目元ぼかしの楕円（写真欄の左上が原点・ページのピクセル）。refs = 倍率 1 のときの横・縦の半径 */
+  const eyesOf = (l: PhotoLayer) => {
+    const src = l.shotId ? ctx.photo(l.shotId) : undefined;
+    const M = photoMatrix(l, ed.page, ctx, { pages: ed.doc.pages });
+    if (!src || !M) return null;
+    const s = scaleOf(M), a = eyeBase(src);
+    return {
+      M, s,
+      eyes: blurEllipses(l, a).map((e, i) => {
+        const c = apply(M, e.cx, e.cy);
+        return { x: c.x, y: c.y, rx: e.rx * s, ry: e.ry * s, ref: eyeRef(a, i).rx };
+      }),
+    };
+  };
+  /** つまみを付けている楕円（最後に触った方）。両方に付けると、間のつまみが重なって押し間違える */
+  let grip = 0;
+  const eyesHtml = (l: PhotoLayer) => {
+    const E = eyesOf(l)?.eyes ?? [];
+    const at = Math.min(ed.eye ?? grip, E.length - 1);
+    const mid = E.reduce((t, e) => t + e.x, 0) / (E.length || 1);
+    return E.map((e, i) => {
+      const w = e.rx * 2 * z, hh = e.ry * 2 * z;
+      // 小さいときは、相手の目と反対側と下だけにする
+      const side = E.length > 1 && w < 90 ? [e.x > mid ? 'r' : 'l'] : ['l', 'r'];
+      const hs = i !== at ? [] : [...side, ...(hh < 60 ? ['b'] : ['t', 'b'])];
+      return `<div class="mn-eye ${ed.eye === null || ed.eye === i ? 'on' : ''}" style="left:${(e.x - e.rx) * z}px;top:${(e.y - e.ry) * z}px;width:${w}px;height:${hh}px">${hs.map((k) => `<i class="mn-eh ${k}" data-eh="${i}${k}"></i>`).join('')}</div>`;
+    }).join('');
+  };
   const overlay = () => {
     const sel = ed.selected;
     let s = '';
     const busy = gest?.on && !gest.free;
-    if (ed.crop) {
+    const bl = ed.blurring;
+    if (bl) s += boxHtml(bl, bl.rot, 'sub', eyesHtml(bl));
+    else if (ed.crop) {
       const l = ed.layer(ed.crop);
       if (l) s += boxHtml(l, l.rot, 'crop', '<u></u>');
     } else if (ed.editing) {
@@ -181,6 +218,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     }
     deco.innerHTML = s;
     cropBar.hidden = !ed.crop;
+    blurBar.hidden = !bl;
   };
 
   /* ---------- 目安線 ---------- */
@@ -322,6 +360,35 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     });
   };
 
+  /** 目元ぼかしの楕円を動かす・端を引く。k = m（動かす）か、引いている端 */
+  const startEye = (e: PointerEvent, l: PhotoLayer, i: number, k: string) => {
+    const E = eyesOf(l);
+    const at0 = E?.eyes[i];
+    if (!E || !at0) return;
+    grip = i;
+    if (ed.eye !== null && ed.eye !== i) ed.eye = i;
+    ed.emit('view');
+    const only = ed.eye;
+    const { M, s } = E;
+    begin(e, new Set(ed.page.layers.map((q) => q.id)), (x, y) => {
+      const [dx, dy] = rot(x - gest!.sx, y - gest!.sy, -l.rot);
+      // 引いた分の倍率。まん中は動かさない
+      const hz = k === 'l' || k === 'r';
+      const r = hz ? at0.rx : at0.ry;
+      const grow = k === 'm' ? 1 : Math.max(0.05, (r + (hz ? dx : dy) * (k === 'l' || k === 't' ? -1 : 1)) / r);
+      // 枠の中の動き → 写真の座標の動き（M は回転と拡大だけ）
+      const px = (M[0] * dx + M[1] * dy) / (s * s), py = (M[2] * dx + M[3] * dy) / (s * s);
+      ed.doc = gest!.doc;
+      ed.editPhoto([l.id], (q) => ed.withTunes(q, ed.tunes(q).map((t, j) => {
+        if (only !== null && j !== only) return t;
+        if (k === 'm') return { ...t, dx: t.dx + px / E.eyes[j].ref, dy: t.dy + py / E.eyes[j].ref };
+        return hz ? { ...t, w: clamp(t.w * grow, EYE_MIN, EYE_MAX) } : { ...t, h: clamp(t.h * grow, EYE_MIN, EYE_MAX) };
+      })), true);
+      const n = ed.tunes(ed.layer(l.id) as PhotoLayer)[i];
+      badge = k === 'm' ? 'ぼかしの位置' : `${hz ? '横' : '縦'} ${Math.round((hz ? n.w : n.h) * 100)}%`;
+    }, { slop: 3 }); // 楕円は小さいので、少しの動きから始める
+  };
+
   const endGesture = (cancel = false) => {
     const g = gest;
     gest = null;
@@ -336,6 +403,14 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     paint();
   };
 
+  /** 画面だけを動かす */
+  const pan = (e: PointerEvent, tap?: () => void) => {
+    const sl = el.scrollLeft, st = el.scrollTop;
+    begin(e, new Set(), (_x, _y, ev) => {
+      el.scrollLeft = sl - (ev.clientX - gest!.cx);
+      el.scrollTop = st - (ev.clientY - gest!.cy);
+    }, { free: true, tap });
+  };
   let last = { t: 0, x: 0, y: 0, id: '' };
   const down = (e: PointerEvent) => {
     const t = e.target as Element;
@@ -371,6 +446,23 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       ed.crop = null;
       ed.emit('view');
     }
+    const bl = ed.blurring;
+    if (bl) {
+      const eh = t.closest<HTMLElement>('[data-eh]')?.dataset.eh;
+      if (eh) return startEye(e, bl, Number(eh[0]), eh[1]);
+      if (hit(bl, x, y, 0)) {
+        // 小さい楕円でも指でつかめるように、22px までは近い方の楕円とみなす
+        const [lx, ly] = rot(x - bl.x - bl.w / 2, y - bl.y - bl.h / 2, -bl.rot);
+        const near = (eyesOf(bl)?.eyes ?? [])
+          .map((q, i) => ({ i, d: Math.hypot((lx + bl.w / 2 - q.x) / Math.max(q.rx, 22 / z), (ly + bl.h / 2 - q.y) / Math.max(q.ry, 22 / z)) }))
+          .sort((p, q) => p.d - q.d)[0];
+        if (near && near.d <= 1) return startEye(e, bl, near.i, 'm');
+        // 楕円の外では、写真欄を動かさない（画面だけ動かす）
+        return pan(e);
+      }
+      ed.blur = null;
+      ed.emit('view');
+    }
     const padPx = (e.pointerType === 'mouse' ? 6 : 16) / z;
     const under = [...ed.page.layers].reverse().filter((l) => !l.hidden && !l.locked && hit(l, x, y, padPx));
     const top = under[0];
@@ -385,7 +477,6 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     last = { t: e.timeStamp, x: e.clientX, y: e.clientY, id: target?.id ?? '' };
     const add = e.shiftKey || e.metaKey || ed.multi;
     if (!top) {
-      const sl = el.scrollLeft, st = el.scrollTop;
       const keep = new Set(ed.sel);
       if (e.pointerType === 'mouse' || ed.multi)
         begin(e, new Set(), (mx, my) => {
@@ -401,11 +492,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
             .flatMap((l) => ed.withGroup(l.id));
           ed.select([...(add ? keep : []), ...got]);
         }, { free: true, tap: () => !add && ed.select([]) });
-      else
-        begin(e, new Set(), (_x, _y, ev) => {
-          el.scrollLeft = sl - (ev.clientX - gest!.cx);
-          el.scrollTop = st - (ev.clientY - gest!.cy);
-        }, { free: true, tap: () => ed.select([]) });
+      else pan(e, () => ed.select([]));
       return;
     }
     if (add) {
@@ -482,6 +569,10 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   cropBar.querySelector('button')!.onclick = () => {
     ed.crop = null;
+    ed.emit('view');
+  };
+  blurBar.querySelector('button')!.onclick = () => {
+    ed.blur = null;
     ed.emit('view');
   };
   el.addEventListener(
