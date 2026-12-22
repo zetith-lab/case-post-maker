@@ -10,13 +10,15 @@ import type { Doc, Layer, Page, PhotoLayer, RenderCtx, TextLayer } from '../doc/
 import { FONTS, LOGO_SHAPES } from '../finish';
 import { missingSources } from '../doc/export';
 import { clearRenderCache, newLayer, newPage, renderPage } from './deps';
-import { pop as popIn, ripple, sendButton, shake, toast } from '../ui/motion';
+import { pop as popIn, sendButton, shake, toast } from '../ui/motion';
+import { openArrange } from './arrange';
 import { ask, esc, h, ic, sheet } from './dom';
 import { addImage, manualCtx, onImageReady, prepareImages } from './images';
 import { makeLayers } from './layers';
 import { carryShots, copyPage, fitText, freshIds, isLight, mapLayers, moveBy } from './ops';
-import { copyThumb, makePanel } from './panel';
+import { makePanel } from './panel';
 import type { LogoLayerEx } from './panel';
+import { fillPicker, newMemo } from './picker';
 import { makeStage } from './stage';
 import { Ed } from './state';
 import type { ShotChoice } from './state';
@@ -47,6 +49,8 @@ export interface ManualOptions {
   canSaveToDropbox?(doc: Doc): boolean;
 }
 
+/** 「並べて配置」のアイコン（3 列 × 2 段） */
+const ARRANGE_IC = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">${[3, 10, 17].map((x) => [4, 13].map((y) => `<rect x="${x}" y="${y}" width="4.5" height="7" rx="1"/>`).join('')).join('')}</svg>`;
 const SIDE_KEY = 'aligne-manual-ui-v1';
 
 /** 設定を下から出す幅（manual.css の @media と同じ） */
@@ -150,6 +154,7 @@ export function openManual(opts: ManualOptions): void {
     add([newLayer('shape', base as never)]);
   };
   const addPhotos = (k: string) => {
+    if (k === 'arrange') return arrange();
     const { w: W, h: H } = ed.page;
     const gap = Math.round(short() * 0.01);
     const slot = (x: number, y: number, w: number, hh: number, role: PhotoLayer['role'], pairId?: string): Layer =>
@@ -179,40 +184,68 @@ export function openManual(opts: ManualOptions): void {
     pickShots(L.map((l) => l.id));
   };
 
-  /** 写真を順番に選ぶ（ペアなら術前 → 術後） */
-  function pickShots(ids: string[]) {
-    const id = ids.find((i) => ed.layer(i));
-    const l = ed.layer(id ?? null);
-    if (l?.kind !== 'photo') return;
+  /** 好きな列 × 段で並べる・期間と向きで自動で入れる・置いてある写真を並べ直す。どれも取り消し 1 回で戻る */
+  const arrange = () =>
+    openArrange(el, {
+      page: ed.page, selected: ed.sel, shots: ed.shots,
+      done: (r) => {
+        ed.commit(); // 矢印キーなど、まだ積んでいない操作と混ぜない
+        // 選んだままにしない（すぐに 1 枚ずつ動かせるように）
+        ed.sel = new Set();
+        ed.crop = null;
+        if (r.kind === 'move') {
+          const to = new Map(r.layers.map((l) => [l.id, l]));
+          return ed.edit((p) => ({ ...p, layers: p.layers.map((l) => to.get(l.id) ?? l) }));
+        }
+        ed.edit((p) => ({ ...p, layers: [...p.layers, ...r.layers] }), r.pick);
+        if (r.pick) return pickShots(r.layers.map((l) => l.id), true);
+        if (r.missing) toast(`写真が見つからない ${r.missing} か所は、空の枠のままです`);
+      },
+    });
+
+  const memo = newMemo();
+  /**
+   * 写真を順番に選ぶ（ペアなら術前 → 術後）。
+   * whole = 枠を置くところから選び終わるまでを、取り消し 1 回ぶんにまとめる（閉じたときに 1 手として積む）
+   */
+  function pickShots(ids: string[], whole = false, at = 0) {
+    const i = ids.findIndex((x, n) => n >= at && ed.layer(x));
+    const l = ed.layer(ids[i] ?? null);
+    const end = () => whole && ed.commit();
+    if (l?.kind !== 'photo') return void end();
+    if (!at) memo.angle = null;
     const role = l.role === 'before' ? '術前の写真' : l.role === 'after' ? '術後の写真' : '写真';
-    const rest = ids.slice(ids.indexOf(l.id) + 1);
-    const s = sheet(el, `${role}を選ぶ`, ed.shots.length
-      ? `<div class="mn-grid"></div>${rest.length ? '<button class="mn-btn" data-skip>あとで選ぶ</button>' : ''}`
-      : '<p class="mn-p">選べる写真がまだありません。先に患者の写真を読み込んでから、この画面を開いてください。写真の枠はそのまま残ります。</p>');
-    const g = s.el.querySelector('.mn-grid');
-    ed.shots.forEach((q) => {
-      const b = h(`<button class="mn-pick ${q.id === l.shotId ? 'on' : ''}"><span></span><small>${esc(q.label)}</small></button>`);
-      b.firstElementChild!.append(copyThumb(q.thumb));
-      ripple(b);
-      b.onclick = async () => {
+    const more = i + 1 < ids.length;
+    const s = sheet(el, `${role}を選ぶ${ids.length > 1 ? `（${i + 1} / ${ids.length}）` : ''}`, ed.shots.length
+      ? ''
+      : '<p class="mn-p">選べる写真がまだありません。先に患者の写真を読み込んでから、この画面を開いてください。写真の枠はそのまま残ります。</p>', end);
+    if (!ed.shots.length) return;
+    const box = s.el.querySelector<HTMLElement>('.mn-sheet')!;
+    fillPicker(box, {
+      shots: ed.shots, layer: l, memo,
+      pick: async (q, b) => {
         if (s.el.dataset.done) return;
         s.el.dataset.done = '1'; // 続けて押しても 1 回だけ
-        g?.querySelector('.on')?.classList.remove('on');
+        box.querySelector('.mn-pick.on')?.classList.remove('on');
         b.classList.add('on');
         const ok = h(`<i class="mn-ck">${ic('check', 18)}</i>`);
         b.append(ok);
         popIn(ok);
+        if (q.round) memo.open.set(l.role, q.round);
         await new Promise((r) => setTimeout(r, 220));
         if (!s.el.isConnected) return;
         s.remove();
         // 別の写真になるので、手で動かした分は外す
-        ed.edit((p) => mapLayers(p, new Set([l.id]), (x) => ({ ...(x as PhotoLayer), shotId: q.id, adjust: { zoom: 1, dx: 0, dy: 0, rot: 0 } })));
-        if (rest.length) pickShots(rest);
-      };
-      g?.append(b);
+        ed.edit((p) => mapLayers(p, new Set([l.id]), (x) => ({ ...(x as PhotoLayer), shotId: q.id, adjust: { zoom: 1, dx: 0, dy: 0, rot: 0 } })), whole);
+        if (more) pickShots(ids, whole, i + 1);
+        else end();
+      },
     });
-    const sk = s.el.querySelector<HTMLButtonElement>('[data-skip]');
-    if (sk) sk.onclick = () => (s.remove(), pickShots(rest));
+    if (more) {
+      const sk = h('<div class="mn-skip"><button class="mn-btn">あとで選ぶ</button></div>');
+      (sk.firstElementChild as HTMLElement).onclick = () => (s.remove(), pickShots(ids, whole, i + 1));
+      box.append(sk);
+    }
   }
 
   /* ---------- 画像 ---------- */
@@ -266,7 +299,7 @@ export function openManual(opts: ManualOptions): void {
   const MENU: Record<string, { title: string; items: [string, string][]; go(k: string): void }> = {
     photo: {
       title: '症例写真',
-      items: [['one', `${ic('page', 26)}<b>1 枚</b>`], ['circle', `<i class="mn-circ"></i><b>丸い写真</b>`], ['lr', `${ic('lr', 26)}<b>前後（左右）</b>`], ['tb', `${ic('tb', 26)}<b>前後（上下）</b>`], ['four', `${ic('grid', 26)}<b>前後 2 組（2×2）</b>`]],
+      items: [['one', `${ic('page', 26)}<b>1 枚</b>`], ['circle', `<i class="mn-circ"></i><b>丸い写真</b>`], ['lr', `${ic('lr', 26)}<b>前後（左右）</b>`], ['tb', `${ic('tb', 26)}<b>前後（上下）</b>`], ['four', `${ic('grid', 26)}<b>前後 2 組（2×2）</b>`], ['arrange', `${ARRANGE_IC}<b>並べて配置</b>`]],
       go: addPhotos,
     },
     text: {
