@@ -2,13 +2,18 @@
 import { NO_TONE } from '../doc/types';
 import type { Layer, LogoLayer, Page, PhotoLayer, TextLayer } from '../doc/types';
 import { COLORS, FONTS, LOGO_SHAPES } from '../finish';
-import { PART_LABEL } from '../render';
+import { BLUR_STRENGTH, eyeBase, eyeRef } from '../doc/model';
+import type { EyeTune } from '../doc/model';
+import { photoMatrix } from '../doc/render';
+import { PART_LABEL, scaleOf } from '../render';
 import type { Part } from '../render';
 import { esc, ic } from './dom';
 import { aabb, fitText, group, isLight, isLine, mapLayers, moveBy, normDeg, reorder, resizePage, rotateAbout, setEdge, toneUsed, uid, ungroup, union } from './ops';
 import type { Order } from './ops';
 import type { Ed } from './state';
 import { newLayer } from './deps';
+import { EYE_MAX, EYE_MIN } from './stage';
+import './panel.css';
 import { switchHtml } from '../ui/motion';
 
 /** ロゴの色は types.ts にまだ無いが、描画側（src/doc/render.ts）は color があれば使う */
@@ -51,15 +56,26 @@ function put<T>(o: T, path: string, v: unknown): T {
   return { ...src, [k]: r.length ? put(src[k] ?? {}, r.join('.'), v) : v } as T;
 }
 
+const OPEN_KEY = 'aligne-manual-panel-v1';
+
 export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
-  const opened = new Map<string, boolean>();
+  /** 見出しの開閉。選んだものの種類ごとに覚える（次に開いたときも同じ） */
+  let opened: Record<string, boolean> = {};
+  try {
+    opened = JSON.parse(localStorage.getItem(OPEN_KEY) ?? '{}') ?? {};
+  } catch {
+    /* 初めの状態で開く */
+  }
+  /** 今出している設定の種類（photo / text / … / page / mix。複数選んでいるときは頭に many-） */
+  let scope = 'page';
   let pageScope: 'one' | 'all' = 'all';
   let pageFit = true;
   let localFonts: string[] = [];
 
   /* ---------- 部品 ---------- */
-  const sec = (key: string, title: string, body: string, open = true) =>
-    `<details class="mn-sec" data-sec="${key}" ${opened.get(key) ?? open ? 'open' : ''}><summary>${title}${ic('chev', 14)}</summary><div class="mn-sec-b">${body}</div></details>`;
+  /** 目的ごとのまとまり。now = 閉じていても見える「今の設定」（HTML） */
+  const sec = (key: string, icon: string, title: string, note: string, now: string, body: string, open = false) =>
+    `<details class="mn-cat" data-sec="${key}" ${opened[`${scope}:${key}`] ?? open ? 'open' : ''}><summary><span class="mn-cat-i">${ic(icon, 20)}</span><span class="mn-cat-t"><b>${title}</b><small>${note}</small></span><span class="mn-cat-n">${now}</span>${ic('chev', 14)}</summary><div class="mn-sec-b">${body}</div></details>`;
   /** k = 表示する値 ÷ 中の値（% で見せるときは 100） */
   const slider = (label: string, f: string, v: number, min: number, max: number, step = 1, k = 1, unit = '') =>
     `<div class="mn-row sl"><span>${label}</span><input type="range" data-f="${f}" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v * k}" aria-label="${label}">
@@ -81,56 +97,80 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       .join('')}</div></div>`;
   const tgl = (label: string, key: string, on: boolean, note = '') =>
     `<label class="mn-tgl"><span>${label}${note ? `<small>${note}</small>` : ''}</span>${switchHtml(`mn-t-${key}`, on, label).replace('<button', `<button data-t="${key}"`)}</label>`;
+  /** 今直している目の値（両目一緒なら 1 つ目） */
+  const tuneNow = (l: Layer | undefined) => {
+    const T = l?.kind === 'photo' ? ed.tunes(l) : [];
+    return T[ed.eye ?? 0] ?? T[0];
+  };
   const act = (a: string, icon: string, label: string, text = '', off = false) =>
     `<button class="${text ? 'mn-chip' : 'mn-ib sm'}" data-a="${a}" aria-label="${label}" title="${label}" ${off ? 'disabled' : ''}>${icon ? ic(icon, 18) : ''}${text}</button>`;
+
+  /* ---------- 見出しに出す「今の設定」 ---------- */
+  const dot = (c: string | null | undefined) => (c ? `<i class="mn-dot" style="background:${esc(c)}"></i>` : '');
+  const px = (l: Layer) => `${Math.round(l.w)}×${Math.round(l.h)}`;
+  const seeThru = (l: Layer) => (l.opacity < 1 ? `透明度 ${Math.round(l.opacity * 100)}%` : '');
+  const list = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join('・');
 
   /* ---------- 種類ごとの項目 ---------- */
   const head = (S: Layer[]) => {
     const one = S.length === 1 ? S[0] : null;
     const locked = S.every((l) => l.locked);
-    const grouped = S.length > 1 && S.every((l) => l.groupId && l.groupId === S[0].groupId);
+    const pair = S.every((l) => l.kind === 'photo' && l.pairId);
     return `<div class="mn-ph"><b>${one ? esc(one.kind === 'text' ? 'テキスト' : layerName(one)) : `${S.length} 個を選択中`}</b></div>
-      <div class="mn-acts">${act('dup', 'copy', '複製')}${act('front', 'front', '一番前へ')}${act('up', 'up', '1 つ前へ')}${act('down', 'down', '1 つ後ろへ')}${act('back', 'toBack', '一番後ろへ')}
-      ${act('lock', locked ? 'lock' : 'unlock', locked ? 'ロックを外す' : 'ロックする')}${act('del', 'trash', '削除', '', locked)}</div>
-      ${S.length > 1 ? `<div class="mn-chips">${grouped ? act('ungroup', 'group', 'まとまりをばらす', 'ばらす') : act('group', 'group', 'まとめて 1 つのように動かす', 'まとめる')}${
-        S.length === 2 && S.every((l) => l.kind === 'photo') && !(S[0] as PhotoLayer).pairId ? act('pair', 'link', '2 枚を術前・術後のペアにする', '前後ペアにする') : ''}</div>` : ''}`;
+      <div class="mn-quick">${act('dup', 'copy', '複製', '複製')}${act('lock', locked ? 'lock' : 'unlock', locked ? 'ロックを外す' : 'ロックする', locked ? 'ロック中' : 'ロック')}${act('del', 'trash', '削除', '削除', locked)}</div>
+      ${pair ? tgl('前後を一緒に直す', 'link', ed.link, '大きさ・位置・ぼかしなど。明るさ・色味は、切っていてもいつも同じ値です') : ''}`;
   };
-  const place = (S: Layer[]) => {
-    const l = S[0];
-    const one = S.length === 1;
-    return sec('place', '配置', `
-      <div class="mn-row"><span>${one ? 'ページに' : 'たがいに'}<br>そろえる</span><div class="mn-al">${[['alL', '左'], ['alC', '左右の中央'], ['alR', '右'], ['alT', '上'], ['alM', '上下の中央'], ['alB', '下']].map(([i, t]) => act(i, i, `${t}にそろえる`)).join('')}
-      ${S.length > 2 ? act('disH', 'disH', '左右を等間隔に') + act('disV', 'disV', '上下を等間隔に') : ''}</div></div>
-      ${one ? `<div class="mn-nums">${num('X', 'x', l.x)}${num('Y', 'y', l.y)}${num('幅', 'w', l.w)}${num('高さ', 'h', l.h)}${num('回転', 'rot', l.rot)}</div>` : ''}
-      ${slider('透明度', 'opacity', l.opacity, 0, 100, 1, 100, '%')}
-      ${one ? `<label class="mn-row"><span>名前</span><input type="text" data-f="name" value="${esc(l.name ?? '')}" placeholder="${esc(layerName({ ...l, name: undefined }))}"></label>` : ''}`, false);
+  const alignUi = (S: Layer[]) => `
+      <div class="mn-row"><span>${S.length === 1 ? 'ページに' : 'たがいに'}<br>そろえる</span><div class="mn-al">${[['alL', '左'], ['alC', '左右の中央'], ['alR', '右'], ['alT', '上'], ['alM', '上下の中央'], ['alB', '下']].map(([i, t]) => act(i, i, `${t}にそろえる`)).join('')}
+      ${S.length > 2 ? act('disH', 'disH', '左右を等間隔に') + act('disV', 'disV', '上下を等間隔に') : ''}</div></div>`;
+  const orderUi = () => `<p class="mn-sub">重なりの順番</p>
+      <div class="mn-order">${act('front', 'front', '一番前へ', '一番前へ')}${act('up', 'up', '1 つ前へ', '1 つ前へ')}${act('back', 'toBack', '一番後ろへ', '一番後ろへ')}${act('down', 'down', '1 つ後ろへ', '1 つ後ろへ')}</div>`;
+  const opacityUi = (l: Layer) => slider('透明度', 'opacity', l.opacity, 0, 100, 1, 100, '%');
+  const boxUi = (l: Layer) => `<div class="mn-nums">${num('X', 'x', l.x)}${num('Y', 'y', l.y)}${num('幅', 'w', l.w)}${num('高さ', 'h', l.h)}${num('回転', 'rot', l.rot)}</div>`;
+  const nameUi = (l: Layer) => `<label class="mn-row"><span>名前</span><input type="text" data-f="name" value="${esc(l.name ?? '')}" placeholder="${esc(layerName({ ...l, name: undefined }))}"></label>`;
+  /** 項目の多い種類（写真・文字）は、配置と重なりを 1 つにまとめる */
+  const placeAll = (l: Layer) =>
+    sec('place', 'front', '重なり・そろえる', 'ページの中の置き場所と順番', list(px(l), seeThru(l)), orderUi() + alignUi([l]) + boxUi(l) + opacityUi(l) + nameUi(l));
+  const placeTwo = (l: Layer) =>
+    sec('box', 'move', '位置・大きさ', '数字で置く・回す・透かす', list(px(l), seeThru(l)), boxUi(l) + opacityUi(l)) +
+    sec('place', 'front', '重なり・そろえる', '前後の順番とそろえ方', '', orderUi() + alignUi([l]) + nameUi(l));
+  /** 複数選んでいるとき */
+  const many = (S: Layer[]) => {
+    const grouped = S.every((l) => l.groupId && l.groupId === S[0].groupId);
+    return sec('many', 'group', 'そろえる・まとめる', '並べ方・重なり・前後ペア', list(grouped && 'まとまり', seeThru(S[0])), `${alignUi(S)}
+      <div class="mn-chips">${grouped ? act('ungroup', 'group', 'まとまりをばらす', 'ばらす') : act('group', 'group', 'まとめて 1 つのように動かす', 'まとめる')}${
+        S.length === 2 && S.every((l) => l.kind === 'photo') && !(S[0] as PhotoLayer).pairId ? act('pair', 'link', '2 枚を術前・術後のペアにする', '前後ペアにする') : ''}</div>
+      ${orderUi()}${opacityUi(S[0])}`, true);
   };
 
   const textUi = (l: TextLayer, n: number) => {
     const known = [...FONTS, ...MORE_FONTS];
     const lines = l.text.split('\n');
+    const fontName = known.find((f) => f.css === l.font)?.label ?? l.font.split(',')[0].replace(/"/g, '');
     const fontSel = `<select data-f="font" aria-label="書体">${known.map((f) => `<option value="${esc(f.css)}" ${f.css === l.font ? 'selected' : ''}>${f.label}</option>`).join('')}
-      ${!known.some((f) => f.css === l.font) && !localFonts.some((f) => `"${f}"` === l.font) ? `<option value="${esc(l.font)}" selected>${esc(l.font.split(',')[0].replace(/"/g, ''))}</option>` : ''}
+      ${!known.some((f) => f.css === l.font) && !localFonts.some((f) => `"${f}"` === l.font) ? `<option value="${esc(l.font)}" selected>${esc(fontName)}</option>` : ''}
       ${localFonts.length ? `<optgroup label="この端末の書体">${localFonts.map((f) => `<option value="${esc(`"${f}"`)}" ${`"${f}"` === l.font ? 'selected' : ''}>${esc(f)}</option>`).join('')}</optgroup>` : ''}</select>`;
+    const many = n === 1 && lines.length > 1;
     return (
-      sec('text', 'テキスト', `
+      sec('text', 'text', '文字', '内容・書体・大きさ・色', `${dot(l.color)}${esc(fontName)} ${Math.round(l.size)}`, `
       ${n === 1 ? `<textarea data-f="text" rows="${Math.min(6, Math.max(2, lines.length))}" aria-label="テキストの内容">${esc(l.text)}</textarea>` : ''}
       <div class="mn-row"><span>書体</span>${fontSel}</div>
       ${'queryLocalFonts' in window && !localFonts.length ? `<div class="mn-chips">${act('fonts', '', 'この Mac に入っている書体も選べるようにする', 'この Mac の書体も使う')}</div>` : ''}
       ${slider('大きさ', 'size', l.size, 10, 240)}
       ${seg('太さ', 'weight', l.weight, [[400, '細い'], [500, '普通'], [700, '太い'], [900, '極太']])}
-      ${colors('色', 'color', l.color)}
+      ${colors('色', 'color', l.color)}`, true) +
+      sec('text2', 'tc', '並べ方・間隔', '左右のそろえ・縦書き・行の頭', list(l.vertical ? '縦書き' : '横書き', { left: l.vertical ? '上' : '左', center: '中央', right: l.vertical ? '下' : '右', justify: '両端' }[l.align], { none: '', check: '✓', dot: '行頭に点' }[l.bullet]), `
       ${seg('そろえ', 'align', l.align, l.vertical
         ? [['left', '上'], ['center', '中央'], ['right', '下'], ['justify', '両端']]
         : [['left', ic('tl', 18), '左そろえ'], ['center', ic('tc', 18), '中央そろえ'], ['right', ic('tr', 18), '右そろえ'], ['justify', ic('tj', 18), '両端そろえ']])}
       ${seg('向き', 'vertical', l.vertical, [[false, '横書き'], [true, '縦書き']])}
       ${seg('行の頭', 'bullet', l.bullet, [['none', 'なし'], ['check', '✓'], ['dot', '・']])}
-      ${tgl('縁取り（文字の線）', 'stroke', !!l.stroke)}${l.stroke ? colors('縁の色', 'stroke.color', l.stroke.color) + slider('縁の太さ', 'stroke.width', l.stroke.width, 1, 40) : ''}`) +
-      sec('band', '後ろの帯', `${tgl('帯を付ける', 'band', !!l.band)}${l.band ? colors('帯の色', 'band.color', l.band.color) + slider('余白', 'band.padding', l.band.padding, 0, 120) + slider('角の丸み', 'band.radius', l.band.radius, 0, 120) : ''}`, !!l.band) +
-      sec('text2', '詳しく', `
-        ${slider('行の間隔', 'lineHeight', l.lineHeight, 0.8, 3, 0.05)}
-        ${slider('文字の間隔', 'letterSpacing', l.letterSpacing, -10, 60)}
-        ${n === 1 && lines.length > 1 ? `<p class="mn-sub">行ごとの色</p>${lines.map((t, i) => colors(esc(t.slice(0, 5) || `${i + 1} 行目`), `lineColors.${i}`, l.lineColors?.[i] ?? null, '文字の色と同じ')).join('')}` : ''}`, false)
+      ${slider('行の間隔', 'lineHeight', l.lineHeight, 0.8, 3, 0.05)}
+      ${slider('文字の間隔', 'letterSpacing', l.letterSpacing, -10, 60)}`) +
+      sec('band', 'band', '帯・縁取り', `文字の後ろの帯・文字の線${many ? '・行ごとの色' : ''}`, list(l.band && `${dot(l.band.color)}帯`, l.stroke && '縁取り', l.lineColors && Object.keys(l.lineColors).length > 0 && '行ごとの色') || 'なし', `
+      ${tgl('帯を付ける', 'band', !!l.band)}${l.band ? colors('帯の色', 'band.color', l.band.color) + slider('余白', 'band.padding', l.band.padding, 0, 120) + slider('角の丸み', 'band.radius', l.band.radius, 0, 120) : ''}
+      ${tgl('縁取り（文字の線）', 'stroke', !!l.stroke)}${l.stroke ? colors('縁の色', 'stroke.color', l.stroke.color) + slider('縁の太さ', 'stroke.width', l.stroke.width, 1, 40) : ''}
+      ${many ? `<p class="mn-sub">行ごとの色</p>${lines.map((t, i) => colors(esc(t.slice(0, 5) || `${i + 1} 行目`), `lineColors.${i}`, l.lineColors?.[i] ?? null, '文字の色と同じ')).join('')}` : ''}`)
     );
   };
 
@@ -140,36 +180,64 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     const [a, b] = k.split('/').map(Number);
     return Math.abs(l.w / l.h - a / b) < 0.01 && !frameIs(l, 'circle');
   };
+  const FRAMES = [['4/5', '4:5'], ['1/1', '1:1'], ['3/4', '3:4'], ['9/16', '9:16'], ['16/9', '16:9'], ['circle', '丸']];
+
+  /** 目元ぼかしの細かい調整。値はどれも、自動で見つけた目から見た大きさ・ずれ */
+  const blurUi = (l: PhotoLayer, n: number) => {
+    if (!l.shotId) return '<p class="mn-note">写真を入れると、ぼかしの大きさと位置を変えられます。</p>';
+    const T = ed.tunes(l), auto = ed.hasAutoEyes(l);
+    const put = `<div class="mn-chips">${act('eyes2', 'blur', '両目の位置にぼかしの楕円を置く', '両目に置く')}${act('eyes1', 'blur', '片目の位置にぼかしの楕円を置く（横顔など）', '片目に置く')}</div>`;
+    if (!T.length) return `<p class="mn-warn">${ic('warn', 16)}この写真は目が見つからず、まだぼかしていません。手で楕円を置いてください。</p>${n === 1 ? put : ''}`;
+    const t = tuneNow(l)!;
+    const far = auto ? 200 : 600;
+    // 画面で左に見える方を「左の目」と呼ぶ
+    const base = eyeBase(ed.ctx.photo(l.shotId)!);
+    const L = eyeRef(base, 0).cx <= eyeRef(base, 1).cx ? 0 : 1;
+    return `
+      ${n === 1 ? `<button class="mn-chip wide ${ed.blurring ? 'on' : ''}" data-a="blurOn" aria-pressed="${!!ed.blurring}">${ic(ed.blurring ? 'check' : 'move', 18)}${ed.blurring ? '写真の上で調整中' : '写真の上で動かす・大きさを変える'}</button>` : ''}
+      ${T.length > 1 ? `<div class="mn-row"><span>直す目</span><div class="mn-seg" role="group" aria-label="直す目">${([[null, '両目一緒'], [L, '左の目'], [1 - L, '右の目']] as const).map(([v, t]) => `<button class="${ed.eye === v ? 'on' : ''}" aria-pressed="${ed.eye === v}" data-eye="${v ?? ''}">${t}</button>`).join('')}</div></div>` : ''}
+      ${slider('横の大きさ', 'eye.w', t.w, EYE_MIN * 100, EYE_MAX * 100, 1, 100, '%')}
+      ${slider('縦の大きさ', 'eye.h', t.h, EYE_MIN * 100, EYE_MAX * 100, 1, 100, '%')}
+      ${slider('左右の位置', 'eye.dx', t.dx, -far, far, 1, 100)}
+      ${slider('上下の位置', 'eye.dy', t.dy, -far, far, 1, 100)}
+      ${slider('強さ', 'blurStrength', l.blurStrength ?? BLUR_STRENGTH, 1, 10)}
+      <p class="mn-note">強さを上げると、ふちがなめらかに広がります。</p>
+      <div class="mn-chips">${act('blur0', 'undo', auto ? 'ぼかしの位置と大きさを自動に戻す' : 'ぼかしの大きさを初めに戻す', auto ? 'ぼかしを自動の位置に戻す' : 'ぼかしの大きさを戻す', !l.blurs && !l.blurScale)}</div>
+      ${auto || n > 1 ? '' : `<p class="mn-sub">楕円を置き直す</p>${put}`}`;
+  };
+
   const photoUi = (l: PhotoLayer, n: number) => {
     const shot = ed.shots.find((s) => s.id === l.shotId);
     const pair = !!l.pairId;
     const T = l.tone;
+    const missing = l.blurEyes && l.shotId && !ed.tunes(l).length;
     return (
-      sec('photo', '写真', `
+      sec('photo', 'photos', '写真の位置・大きさ', '入れ替え・動かす・寄り', l.shotId ? list(`${Math.round(l.adjust.zoom * 100)}%`, l.part && PART_LABEL[l.part]) : '写真なし', `
       ${n === 1 ? `<div class="mn-shot"><span class="mn-th" data-thumb="${esc(l.shotId ?? '')}"></span><div><b>${l.shotId ? esc(shot?.label ?? '写真') : 'まだ写真がありません'}</b>
         <div class="mn-chips">${act('shot', 'swap', '写真を選ぶ', l.shotId ? '入れ替え' : '写真を選ぶ')}</div></div></div>` : ''}
-      ${pair ? tgl('前後を一緒に直す', 'link', ed.link, '大きさ・位置・ぼかしなど。明るさ・色味は、切っていてもいつも同じ値です') : ''}
       ${n === 1 && l.shotId ? `<div class="mn-chips">${act('crop', 'move', '枠の中で写真を動かす', '枠の中で動かす')}${act('auto', 'wand', '手で動かした分を外して、自動の位置に戻す', '自動の位置に戻す')}</div>` : ''}
       ${slider('大きさ', 'adjust.zoom', l.adjust.zoom, 30, 400, 1, 100, '%')}
       ${slider('傾き', 'adjust.rot', l.adjust.rot, -20, 20, 0.1, 1, '°')}
-      <div class="mn-row"><span>寄り</span><select data-f="part" data-null aria-label="寄りの部位"><option value="">なし（顔全体）</option>${(Object.keys(PART_LABEL) as Part[]).map((p) => `<option value="${p}" ${l.part === p ? 'selected' : ''}>${PART_LABEL[p]}</option>`).join('')}</select></div>`) +
-      sec('hide', '目元ぼかし・背景', `${tgl('目元をぼかす', 'blurEyes', l.blurEyes)}${slider('背景の黒', 'blackBg', l.blackBg, 0, 100, 1, 1, '%')}`) +
-      sec('label', '時期ラベル', `${tgl('時期ラベルを付ける', 'label', !!l.label)}${l.label ? `
+      <div class="mn-row"><span>寄り</span><select data-f="part" data-null aria-label="寄りの部位"><option value="">なし（顔全体）</option>${(Object.keys(PART_LABEL) as Part[]).map((p) => `<option value="${p}" ${l.part === p ? 'selected' : ''}>${PART_LABEL[p]}</option>`).join('')}</select></div>`, true) +
+      sec('hide', 'blur', 'ぼかし・背景', '目元を隠す・背景を黒く', list(missing ? '<em>ぼかし未設定</em>' : `ぼかし${l.blurEyes ? 'オン' : 'オフ'}`, l.blackBg > 0 && `黒 ${Math.round(l.blackBg)}%`), `
+      ${tgl('目元をぼかす', 'blurEyes', l.blurEyes)}${l.blurEyes ? `<div class="mn-in">${blurUi(l, n)}</div>` : ''}
+      ${slider('背景の黒', 'blackBg', l.blackBg, 0, 100, 1, 1, '%')}`) +
+      sec('frame', 'frame', '枠・時期ラベル', '形・線・BEFORE など', list(FRAMES.find(([k]) => frameIs(l, k))?.[1] ?? '自由な形', l.border && '線あり', l.label && esc(l.label.text)), `
+        <div class="mn-row"><span>形</span><div class="mn-chips">${FRAMES
+          .map(([k, t]) => `<button class="mn-chip s ${frameIs(l, k) ? 'on' : ''}" data-a="ar:${k}" aria-label="枠の形を${t}にする">${t}</button>`).join('')}</div></div>
+        <p class="mn-note">四辺のつまみを動かすと、好きな縦横比にできます。</p>
+        ${slider('角の丸み', 'radius', l.radius, 0, Math.ceil(Math.min(l.w, l.h) / 2))}${tgl('枠線を付ける', 'border', !!l.border)}${l.border ? colors('線の色', 'border.color', l.border.color) + slider('線の太さ', 'border.width', l.border.width, 1, 40) : ''}
+        ${tgl('時期ラベルを付ける', 'label', !!l.label)}${l.label ? `
         ${n === 1 ? `<label class="mn-row"><span>文字</span><input type="text" data-f="label.text" value="${esc(l.label.text)}"></label><div class="mn-chips">${['BEFORE', 'AFTER', '術前', '術後', '術後1M'].map((t) => `<button class="mn-chip s" data-set="label.text" data-v='"${t}"'>${t}</button>`).join('')}</div>` : ''}
         ${seg('形', 'label.style', l.label.style, [['corner', '文字だけ'], ['band', '帯'], ['box', '文字の背景']])}
         <div class="mn-row"><span>位置</span><div class="mn-pos">${(['tl', 'tc', 'tr', 'bl', 'bc', 'br'] as const).map((p) => `<button class="${l.label!.pos === p ? 'on' : ''}" data-set="label.pos" data-v='"${p}"' aria-label="${{ tl: '左上', tc: '上の中央', tr: '右上', bl: '左下', bc: '下の中央', br: '右下' }[p]}"></button>`).join('')}</div></div>
         ${slider('大きさ', 'label.size', l.label.size, 1.5, 10, 0.1, 1, '%')}${colors('文字の色', 'label.color', l.label.color)}${l.label.style !== 'corner' ? colors('帯の色', 'label.bandColor', l.label.bandColor ?? '#111111') : ''}
-        ${n === 1 ? `<div class="mn-chips">${act('freeLabel', 'text', '時期ラベルを普通のテキストにして、自由に動かす', 'テキストとして切り離す')}</div>` : ''}` : ''}`, false) +
-      sec('frame', '枠の形・枠線', `
-        <div class="mn-row"><span>形</span><div class="mn-chips">${[['4/5', '4:5'], ['1/1', '1:1'], ['3/4', '3:4'], ['9/16', '9:16'], ['16/9', '16:9'], ['circle', '丸']]
-          .map(([k, t]) => `<button class="mn-chip s ${frameIs(l, k) ? 'on' : ''}" data-a="ar:${k}" aria-label="枠の形を${t}にする">${t}</button>`).join('')}</div></div>
-        <p class="mn-note">四辺のつまみを動かすと、好きな縦横比にできます。</p>
-        ${slider('角の丸み', 'radius', l.radius, 0, Math.ceil(Math.min(l.w, l.h) / 2))}${tgl('枠線を付ける', 'border', !!l.border)}${l.border ? colors('線の色', 'border.color', l.border.color) + slider('線の太さ', 'border.width', l.border.width, 1, 40) : ''}`) +
-      sec('photo2', `詳しく${toneUsed(l) ? '<em>調整あり</em>' : ''}`, `
+        ${n === 1 ? `<div class="mn-chips">${act('freeLabel', 'text', '時期ラベルを普通のテキストにして、自由に動かす', 'テキストとして切り離す')}</div>` : ''}` : ''}`) +
+      sec('tone', 'sliders', '色味・細かい調整', pair ? '前後の色合わせ・明るさ' : '明るさ・コントラスト', toneUsed(l) ? '<em>調整あり</em>' : '調整なし', `
         ${pair ? slider('前後の色をそろえる', 'colorMatch', l.colorMatch, 0, 100, 1, 100, '%') : ''}
         <p class="mn-sub">明るさ・色味</p><p class="mn-note">初めは調整なしです。${pair ? '術前・術後には同じ値がかかります。' : ''}使った作品は、書き出す前に一度だけ確認が出ます。</p>
         ${slider('明るさ', 'tone.brightness', T.brightness, -100, 100)}${slider('コントラスト', 'tone.contrast', T.contrast, -100, 100)}${slider('彩度', 'tone.saturation', T.saturation, -100, 100)}${slider('色温度', 'tone.warmth', T.warmth, -100, 100)}
-        <div class="mn-chips">${act('tone0', 'undo', '明るさ・色味を調整なしに戻す', '調整なしに戻す', !toneUsed(l))}</div>`, false)
+        <div class="mn-chips">${act('tone0', 'undo', '明るさ・色味を調整なしに戻す', '調整なしに戻す', !toneUsed(l))}</div>`)
     );
   };
 
@@ -179,26 +247,28 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     if (l.kind === 'shape') {
       const line = isLine(l) || l.shape === 'chevron';
       const ready = line ? '' : `${colors('塗り', 'fill', l.fill, '塗らない')}${tgl('線を付ける', 'stroke', !!l.stroke)}`;
-      return sec('shape', '図形', `${ready}${l.stroke || line ? colors('線の色', 'stroke.color', l.stroke?.color ?? '#111111') + slider('線の太さ', 'stroke.width', l.stroke?.width ?? 6, 1, 60) : ''}${l.shape === 'rect' ? slider('角の丸み', 'radius', l.radius, 0, 300) : ''}`);
+      return sec('shape', 'shapes', '色・線', line ? '線の色と太さ' : '塗り・線・角の丸み', line ? `${dot(l.stroke?.color ?? '#111111')}太さ ${Math.round(l.stroke?.width ?? 6)}` : list(l.fill ? `${dot(l.fill)}塗り` : '塗りなし', l.stroke && `${dot(l.stroke.color)}線`), `${ready}${l.stroke || line ? colors('線の色', 'stroke.color', l.stroke?.color ?? '#111111') + slider('線の太さ', 'stroke.width', l.stroke?.width ?? 6, 1, 60) : ''}${l.shape === 'rect' ? slider('角の丸み', 'radius', l.radius, 0, 300) : ''}`, true);
     }
     if (l.kind === 'image')
-      return sec('image', '画像', `${n === 1 ? `<div class="mn-chips">${act('img', 'swap', '別の画像に入れ替える', '入れ替え')}</div>` : ''}
+      return sec('image', 'photos', '画像・枠線', '入れ替え・切り取り・線', list({ none: '切り取りなし', circle: '丸', rounded: '角丸', square: '四角' }[l.clip], l.border && '線あり'), `${n === 1 ? `<div class="mn-chips">${act('img', 'swap', '別の画像に入れ替える', '入れ替え')}</div>` : ''}
         ${seg('切り取り', 'clip', l.clip, [['none', 'なし'], ['circle', '丸'], ['rounded', '角丸'], ['square', '四角']])}
         ${l.clip === 'rounded' ? slider('角の丸み', 'radius', l.radius, 0, 300) : ''}
-        ${tgl('枠線を付ける', 'border', !!l.border)}${l.border ? colors('線の色', 'border.color', l.border.color) + slider('線の太さ', 'border.width', l.border.width, 1, 60) : ''}`);
-    return sec('logo', 'ロゴ', `<div class="mn-chips">${LOGO_SHAPES.map((s) => `<button class="mn-chip ${s.id === l.logoId ? 'on' : ''}" data-set="logoId" data-v='"${s.id}"'>${s.label}</button>`).join('')}</div>
-      ${LOGO_SHAPES.find((s) => s.id === l.logoId)?.tint === false ? '' : colors('色', 'color', (l as LogoLayerEx).color ?? '#ffffff')}`);
+        ${tgl('枠線を付ける', 'border', !!l.border)}${l.border ? colors('線の色', 'border.color', l.border.color) + slider('線の太さ', 'border.width', l.border.width, 1, 60) : ''}`, true);
+    const shape = LOGO_SHAPES.find((s) => s.id === l.logoId);
+    const color = (l as LogoLayerEx).color ?? '#ffffff';
+    return sec('logo', 'logo', 'ロゴの種類・色', '形を選ぶ・色を変える', `${shape?.tint === false ? '' : dot(color)}${shape?.label ?? ''}`, `<div class="mn-chips">${LOGO_SHAPES.map((s) => `<button class="mn-chip ${s.id === l.logoId ? 'on' : ''}" data-set="logoId" data-v='"${s.id}"'>${s.label}</button>`).join('')}</div>
+      ${shape?.tint === false ? '' : colors('色', 'color', color)}`, true);
   };
 
   const pageUi = (p: Page) => `<div class="mn-ph"><b>ページ</b><small>何も選んでいないときの設定</small></div>
-    ${sec('psize', '大きさ', `<div class="mn-sizes">${SIZES.map((s) => `<button class="${p.w === s.w && p.h === s.h ? 'on' : ''}" data-size="${s.w}x${s.h}"><i style="aspect-ratio:${s.w}/${s.h}"></i><b>${s.label}</b><small>${s.w}×${s.h}</small></button>`).join('')}</div>
+    ${sec('psize', 'page', 'ページの大きさ', '投稿先に合わせて選ぶ', SIZES.find((s) => s.w === p.w && s.h === p.h)?.label ?? `${p.w}×${p.h}`, `<div class="mn-sizes">${SIZES.map((s) => `<button class="${p.w === s.w && p.h === s.h ? 'on' : ''}" data-size="${s.w}x${s.h}"><i style="aspect-ratio:${s.w}/${s.h}"></i><b>${s.label}</b><small>${s.w}×${s.h}</small></button>`).join('')}</div>
       <div class="mn-nums">${num('幅', 'page.w', p.w)}${num('高さ', 'page.h', p.h)}</div>
       ${ed.doc.pages.length > 1 ? `<div class="mn-row"><span>変える範囲</span><div class="mn-seg"><button class="${pageScope === 'one' ? 'on' : ''}" data-scope="one">このページ</button><button class="${pageScope === 'all' ? 'on' : ''}" data-scope="all">全ページ</button></div></div>` : ''}
-      ${tgl('中身も大きさに合わせる', 'pageFit', pageFit)}`)}
-    ${sec('pbg', '背景', `${colors('色', 'page.bg', p.bg, '透明')}
+      ${tgl('中身も大きさに合わせる', 'pageFit', pageFit)}`, true)}
+    ${sec('pbg', 'bg', '背景', '色を付ける・画像を敷く', p.bgImage ? '画像あり' : p.bg ? `${dot(p.bg)}色` : '透明', `${colors('色', 'page.bg', p.bg, '透明')}
       <div class="mn-chips">${act('bgImg', 'photos', '背景に画像を敷く', p.bgImage ? '画像を替える' : '画像を敷く')}${p.bgImage ? act('bgDel', 'trash', '背景の画像を外す', '外す') : ''}</div>
       ${p.bgImage ? seg('合わせ方', 'page.bgImage.fit', p.bgImage.fit, [['cover', 'いっぱいに'], ['contain', '全体を見せる']]) : ''}`)}
-    ${sec('doc', '作品', `<label class="mn-row"><span>名前</span><input type="text" data-f="doc.name" value="${esc(ed.doc.name)}" placeholder="名前なし"></label>`, false)}`;
+    ${sec('doc', 'type', '作品の名前', '保存するときの名前', esc(ed.doc.name) || '名前なし', `<label class="mn-row"><span>名前</span><input type="text" data-f="doc.name" value="${esc(ed.doc.name)}" placeholder="名前なし"></label>`)}`;
 
   /* ---------- 組み立て ---------- */
   let structure = '';
@@ -210,7 +280,11 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     clearTimeout(timer);
     const S = ed.selected;
     const same = S.length > 0 && S.every((l) => l.kind === S[0].kind);
-    const html = S.length ? head(S) + (same ? kindUi(S[0], S.length) : '') + place(S) : pageUi(ed.page);
+    scope = !S.length ? 'page' : `${S.length > 1 ? 'many-' : ''}${same ? S[0].kind : 'mix'}`;
+    const one = S[0];
+    const html = !S.length ? pageUi(ed.page)
+      : S.length > 1 ? head(S) + many(S) + (same ? kindUi(one, S.length) : '')
+      : head(S) + kindUi(one, 1) + (one.kind === 'photo' || one.kind === 'text' ? placeAll(one) : placeTwo(one));
     if (html === structure) return;
     const key = S.map((l) => l.id).join() || 'page';
     const keepScroll = el.dataset.for === key;
@@ -235,7 +309,7 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     clearTimeout(timer);
     timer = window.setTimeout(() => ((rest = 60), down ? buildSoon() : build()), rest);
   };
-  const obj = () => ({ ...(ed.selected[0] ?? {}), page: ed.page, doc: ed.doc });
+  const obj = () => ({ ...(ed.selected[0] ?? {}), page: ed.page, doc: ed.doc, eye: tuneNow(ed.selected[0]) });
   /** 途中の変更は、欄を作り直さずに値だけ合わせる */
   const sync = () => {
     const o = obj();
@@ -254,11 +328,6 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
   const release = () => (down = false);
   window.addEventListener('pointerup', release);
   window.addEventListener('pointercancel', release);
-  el.addEventListener('toggle', (e) => {
-    const d = e.target as HTMLDetailsElement;
-    if (d.dataset.sec) opened.set(d.dataset.sec, d.open);
-  }, true);
-
   /* ---------- 値を入れる ---------- */
   const resize = (w: number, h: number) => {
     w = Math.round(Math.min(6000, Math.max(64, w)));
@@ -310,18 +379,44 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     const w = Math.min(l.w, l.h * ar), h = w / ar;
     return { ...l, w, h, x: l.x + (l.w - w) / 2, y: l.y + (l.h - h) / 2 };
   };
+  /** 選んでいる写真。ペアの両方を選んでいるときに 2 回かからないよう、片方ずつに絞る */
+  const photoIds = () => {
+    const seen = new Set<string>();
+    return ed.selected.filter((l) => {
+      const k = l.kind === 'photo' && l.pairId;
+      if (!k || !ed.link) return l.kind === 'photo';
+      return seen.has(k) ? false : !!seen.add(k);
+    }).map((l) => l.id);
+  };
+  /** 目元ぼかしの楕円。両目一緒のとき、大きさは同じ値に、位置は同じだけ動かす */
+  const applyEye = (k: keyof EyeTune, v: number, live: boolean) =>
+    ed.editPhoto(photoIds(), (l) => {
+      const now = tuneNow(l);
+      return now ? ed.withTunes(l, ed.tunes(l).map((t, i, T) => (ed.eye !== null && T.length > 1 && i !== ed.eye ? t : { ...t, [k]: k === 'w' || k === 'h' ? v : t[k] + v - now[k] }))) : l;
+    }, live);
+  /** 目が見つからない写真に、手で楕円を置く。今見えている所の真ん中の少し上 */
+  const placeEyes = (l: PhotoLayer, n: number) => {
+    const src = l.shotId ? ed.ctx.photo(l.shotId) : undefined;
+    const M = photoMatrix(l, ed.page, ed.ctx, { pages: ed.doc.pages });
+    if (!src || !M) return;
+    const a = eyeBase(src), s = scaleOf(M) ** 2;
+    const X = l.w / 2 - M[4], Y = l.h * 0.4 - M[5];
+    const cx = (M[0] * X + M[1] * Y) / s, cy = (M[2] * X + M[3] * Y) / s;
+    const gap = n > 1 ? (eyeRef(a, 1).cx - eyeRef(a, 0).cx) / 2 : 0;
+    ed.eye = null;
+    ed.blur = l.id;
+    ed.editPhoto([l.id], (q) => ed.withTunes(q, Array.from({ length: n }, (_, i) => {
+      const r = eyeRef(a, i);
+      const z = q.blurScale?.[i] ?? q.blurScale?.[0] ?? { w: 1, h: 1 };
+      return { ...z, dx: (cx + (i ? gap : -gap) - r.cx) / r.rx, dy: (cy - r.cy) / r.rx };
+    })));
+  };
   const apply = (f: string, v: unknown, live: boolean) => {
     if (f.startsWith('page.')) ed.edit((p) => put(p, f.slice(5), v), live);
     else if (f === 'doc.name') ed.setDoc({ ...ed.doc, name: String(v) }, live);
-    else if (ed.selected[0]?.kind === 'photo' && ed.selected.every((l) => l.kind === 'photo') && /^(adjust|label|radius|border|tone|colorMatch|blackBg|blurEyes|part)/.test(f)) {
-      // ペアの両方を選んでいるときに 2 回かからないよう、片方ずつに絞る
-      const seen = new Set<string>();
-      const ids = ed.selected.filter((l) => {
-        const k = (l as PhotoLayer).pairId;
-        if (!k || !ed.link) return true;
-        return seen.has(k) ? false : !!seen.add(k);
-      });
-      ed.editPhoto(ids.map((l) => l.id), (l) => put(l, f, v), live);
+    else if (f.startsWith('eye.')) applyEye(f.slice(4) as keyof EyeTune, Number(v), live);
+    else if (ed.selected[0]?.kind === 'photo' && ed.selected.every((l) => l.kind === 'photo') && /^(adjust|label|radius|border|tone|colorMatch|blackBg|blur|part)/.test(f)) {
+      ed.editPhoto(photoIds(), (l) => put(l, f, v), live);
     } else ed.editSel((l) => setLayer(l, f, v), live);
   };
   const valueOf = (i: HTMLInputElement): unknown => {
@@ -363,7 +458,11 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       return ed.emit('view');
     }
     if (k === 'pageFit') return void (pageFit = on);
-    if (k === 'blurEyes') return apply('blurEyes', on, false);
+    if (k === 'blurEyes') {
+      // 付けたらすぐ、写真の上で大きさと位置を直せるようにする
+      ed.blur = on && ed.sel.size === 1 ? ed.selected[0].id : null;
+      return apply('blurEyes', on, false);
+    }
     const S = ed.selected[0];
     const short = Math.min(ed.page.w, ed.page.h);
     // 帯と縁取りは、文字の色と反対の明るさにする（同じ色だと読めない）
@@ -420,9 +519,30 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
   };
 
   el.addEventListener('click', (e) => {
+    const box = (e.target as Element).closest('summary')?.parentElement as HTMLDetailsElement | undefined;
+    if (box) {
+      const open = !box.open;
+      opened[`${scope}:${box.dataset.sec}`] = open;
+      try {
+        localStorage.setItem(OPEN_KEY, JSON.stringify(opened));
+      } catch {
+        /* 覚えられなくても動く */
+      }
+      if (box.dataset.sec === 'hide') {
+        const l = ed.selected[0];
+        ed.blur = open && ed.sel.size === 1 && l?.kind === 'photo' && l.blurEyes ? l.id : null;
+        rest = 220;
+        ed.emit('view');
+      }
+      return;
+    }
     const b = (e.target as Element).closest<HTMLElement>('button');
     if (!b) return;
     const d = b.dataset;
+    if (d.eye !== undefined) {
+      ed.eye = d.eye === '' ? null : Number(d.eye);
+      return ed.emit('view');
+    }
     if (d.t) {
       const on = b.getAttribute('aria-checked') !== 'true';
       b.setAttribute('aria-checked', String(on));
@@ -469,9 +589,16 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       }
       case 'shot': return hook.pickPhoto(one.id);
       case 'crop':
+        ed.blur = null;
         ed.crop = one.id;
         return ed.emit('view');
       case 'auto': return apply('adjust', { zoom: 1, dx: 0, dy: 0, rot: 0 }, false);
+      case 'blurOn':
+        ed.blur = ed.blurring ? null : one.id;
+        ed.crop = null;
+        return ed.emit('view');
+      case 'blur0': return ed.resetBlur(photoIds());
+      case 'eyes1': case 'eyes2': return placeEyes(one as PhotoLayer, d.a === 'eyes2' ? 2 : 1);
       case 'tone0': return apply('tone', { ...NO_TONE }, false);
       case 'freeLabel': return freeLabel(one as PhotoLayer);
       case 'img': return hook.pickImage(false, one.id);

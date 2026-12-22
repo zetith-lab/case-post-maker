@@ -7,7 +7,8 @@
 import { classify, type Angle, type Shot } from '../classify';
 import type { Analysis } from '../detect';
 import { FONTS, LOGO_SHAPES, ruleOf } from '../finish';
-import { colorPlan, mul, renderSide, roundRect, sideMatrix, type ColorXfer, type Mat, type Options, type PairState, type Side } from '../render';
+import { apply, colorPlan, mul, renderSide, roundRect, scaleOf, sideMatrix, type ColorXfer, type Mat, type Options, type PairState, type Side } from '../render';
+import { BLUR_STRENGTH, blurEllipses } from './model';
 import { drawText } from './text';
 import type { ImageLayer, Layer, LogoLayer, Page, PhotoLayer, PhotoSource, RenderCtx, RenderOptions, ShapeLayer, Tone } from './types';
 
@@ -20,8 +21,6 @@ export type LogoLayerEx = LogoLayer & { color?: string };
 /** pages: 前後の写真欄が別々のページにあるとき（1 枚ずつの書き出し）に、相手を探す範囲 */
 export type RenderOptionsEx = RenderOptions & { pages?: Page[] };
 
-/** 目元ぼかしの強さ・大きさ（今の画面の初めの値） */
-const BLUR = { strength: 6, size: 1 };
 const LABEL_BAND = 'rgba(20,24,28,.72)';
 
 /* ---------- 写真欄 ---------- */
@@ -80,7 +79,7 @@ function place(layer: PhotoLayer, page: Page, ctx: RenderCtx, opt: RenderOptions
   const side = (s: PhotoSourceEx, l: PhotoLayer): Side => {
     const a = analysisOf(s);
     const shot = { photo: s.photo, full: opt.final ? s.full : undefined, a, angle: angleOf(s) } as Shot;
-    return { shot, adj: { lr: l.adjust, tb: l.adjust }, blurs: l.blurs && l.blurs.shot === l.shotId ? l.blurs.eyes : a.eyes };
+    return { shot, adj: { lr: l.adjust, tb: l.adjust }, blurs: blurEllipses(l, a) };
   };
   const me = side(src, layer);
   const other = mate && mateLayer ? side(mate, mateLayer) : null;
@@ -156,13 +155,38 @@ function plainCell(side: Side, M: Mat, w: number, h: number) {
   return cell;
 }
 
+/**
+ * 解析のない写真にも、手で置いた目元ぼかしをかける。
+ * 描き終わった絵をそのまま renderSide に通し、ぼかした所だけを写し取る（ほかの画素は変えない）
+ */
+function blurPlain(cell: HTMLCanvasElement, side: Side, M: Mat, opt: Options) {
+  const s = scaleOf(M);
+  const eyes = side.blurs.map((e) => {
+    const p = apply(M, e.cx, e.cy);
+    return { cx: p.x, cy: p.y, rx: e.rx * s, ry: e.ry * s };
+  });
+  const shot = { ...side.shot, photo: cell, full: undefined, a: { ...side.shot.a, w: cell.width, h: cell.height } } as Shot;
+  const out = renderSide({ ...side, shot, blurs: eyes }, [1, 0, 0, 1, 0, 0], cell.width, cell.height, null, { ...opt, blackBg: false }, '', 'lr');
+  const c = cell.getContext('2d')!;
+  c.save();
+  c.beginPath();
+  for (const e of eyes) {
+    c.moveTo(e.cx + e.rx, e.cy);
+    c.ellipse(e.cx, e.cy, e.rx, e.ry, 0, 0, Math.PI * 2);
+  }
+  c.clip();
+  c.drawImage(out, 0, 0);
+  c.restore();
+}
+
 function photoCell(p: Placed, layer: PhotoLayer, k: number, final: boolean): HTMLCanvasElement {
   const cw = Math.max(1, Math.round(layer.w * k)), ch = Math.max(1, Math.round(layer.h * k));
   const a = p.side.shot.a;
   const tone = hasTone(p.tone) ? p.tone : null;
   const black = a.maskW ? Math.min(100, Math.max(0, layer.blackBg)) : 0;
+  const strength = layer.blurStrength ?? BLUR_STRENGTH;
   const key = JSON.stringify([
-    idOf(p.side.shot.full ?? p.side.shot.photo), idOf(a), p.M, cw, ch, p.xfer, black, layer.blurEyes && p.side.blurs, tone,
+    idOf(p.side.shot.full ?? p.side.shot.photo), idOf(a), p.M, cw, ch, p.xfer, black, layer.blurEyes && [p.side.blurs, strength], tone,
   ]);
   const hit = cells.get(key);
   if (hit) {
@@ -172,8 +196,8 @@ function photoCell(p: Placed, layer: PhotoLayer, k: number, final: boolean): HTM
   }
   const opt: Options = {
     blurOn: layer.blurEyes,
-    blurStrength: BLUR.strength,
-    blurSize: BLUR.size,
+    blurStrength: strength,
+    blurSize: 1,
     blackBg: black > 0,
     blackLevel: black / 100,
     colorMatch: layer.colorMatch,
@@ -182,6 +206,7 @@ function photoCell(p: Placed, layer: PhotoLayer, k: number, final: boolean): HTM
   };
   // 顔のない写真（イラスト・風景など）は、下端を黒になじませる処理などを通さず、そのまま置く
   const cell = p.plain ? plainCell(p.side, mul([k, 0, 0, k, 0, 0], p.M), cw, ch) : renderSide(p.side, mul([k, 0, 0, k, 0, 0], p.M), cw, ch, p.xfer, opt, '', ruleOf(layer.w, layer.h));
+  if (p.plain && layer.blurEyes && p.side.blurs.length) blurPlain(cell, p.side, mul([k, 0, 0, k, 0, 0], p.M), opt);
   if (tone) applyTone(cell, tone);
   if (!final) {
     cells.set(key, cell);
