@@ -24,7 +24,7 @@ interface Manual {
     root: HTMLElement;
     start?: Start;
     ctx: RenderCtx;
-    shots?: { id: string; label: string; thumb: HTMLCanvasElement }[];
+    shots?: { id: string; label: string; thumb: HTMLCanvasElement; round?: string; angle?: string }[];
     onExit(doc: Doc): void;
     onExport(doc: Doc, o?: { dropbox: boolean }): Promise<void>;
     canSaveToDropbox?(doc: Doc): boolean;
@@ -52,7 +52,7 @@ export async function startManual(start: Start, back: () => void) {
     root: host.app,
     start,
     ctx,
-    shots: S.rounds.flatMap((r) => r.shots.filter((s) => !s.skip).map((s) => ({ id: s.id, label: `${roundShort(r)}・${ANGLE_LABEL[s.angle]}`, thumb: thumbOf(s, 180, 240) }))),
+    shots: S.rounds.flatMap((r) => r.shots.filter((s) => !s.skip).map((s) => ({ id: s.id, label: `${roundShort(r)}・${ANGLE_LABEL[s.angle]}`, round: roundShort(r), angle: ANGLE_LABEL[s.angle], thumb: thumbOf(s, 180, 240) }))),
     onExit: () => back(), // 手動で直した作品は ② には戻さない（② の画面は自分の型の形だけを扱う）
     // 患者フォルダが分かる作品（今の患者のもの）だけ、Dropbox にも保存できる
     canSaveToDropbox: (doc) => !!doc.patientPath && !!S.patient && S.patient.path === doc.patientPath && dbx.isLoggedIn(),

@@ -2,7 +2,8 @@
 import type { Doc, Layer, Page, PhotoLayer, RenderCtx } from '../doc/types';
 import { clamp, docToneUsed, evenPairs, followSize, mapLayers, mapPage } from './ops';
 
-export interface ShotChoice { id: string; label: string; thumb: HTMLCanvasElement }
+/** round = 撮影回（写真選びを期間ごとに分ける見出し。同じ文字なら同じ回）、angle = 向きの名前。どちらも無くてよい */
+export interface ShotChoice { id: string; label: string; thumb: HTMLCanvasElement; round?: string; angle?: string }
 /** live = 途中（ドラッグ中など）、commit = 1 手ぶん終わった、sel = 選択が変わった、view = 表示だけ */
 export type Change = 'live' | 'commit' | 'sel' | 'view';
 interface Snap { doc: Doc; pi: number; sel: string[] }
