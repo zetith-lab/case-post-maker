@@ -16,6 +16,7 @@ import { icon } from './icons';
 import * as F from './finish';
 import * as MS from './master';
 import * as RS from './resume';
+import { drop, inTurn, loadFull, want as fetchAhead } from './prefetch';
 import * as PF from './profile';
 import * as AS from './assistant';
 import { backBtn as backBtnUi } from './ui/back';
@@ -160,6 +161,7 @@ const setScreen = (s: string) => {
   const same = screen === s;
   const y = window.scrollY;
   const side = document.querySelector('.fin-r, .sheet-r')?.scrollTop ?? 0;
+  if (s === 'top') drop();
   screen = s;
   app.dataset.screen = s;
   queueSave();
@@ -620,36 +622,34 @@ async function loadRounds(p: dbx.Patient, sel: dbx.Session[], resume?: RS.Work) 
     if (cancelled) throw new Error('cancel');
   };
   const msg = (t: string) => (check(), ($('#msg', ov).textContent = t));
-  let got: File[];
   // 読み込みが終わるまでは、いまの作業（rounds）を置き換えない
   let next: Round[] = [];
   try {
     // 分類・プレビューは縮小版で行い、元サイズは書き出す写真の分だけ後で取る
-    const th = await dbx.thumbnails(
-      all.map((e) => e.path),
-      (n) => msg(`Dropbox から縮小版を取得中… ${n} / ${all.length} 枚`),
-    );
-    check();
-    got = [];
-    for (const [i, f] of th.entries()) {
-      if (f) got.push(f);
-      else {
-        msg(`縮小版がない写真を取得中…（${all[i].name}）`);
-        got.push(await dbx.download(all[i].path));
-      }
-    }
-    msg('向きを判定中…');
     next = sel.map((s) => {
       const isB = dbx.isBefore(s);
       return { name: isB ? 'Before' : s.name, label: roundLabel(s.name, isB), isBefore: isB, shots: [] };
     });
-    let k = 0, done = 0;
-    for (const [ri, s] of sel.entries()) {
-      const files = got.slice(k, k + s.files.length);
-      const fetchers = s.files.map((e) => () => dbx.download(e.path));
-      k += s.files.length;
-      await analyzeInto(next[ri], files, fetchers, () => msg(`向きを判定中… ${++done} / ${all.length} 枚`));
-    }
+    // 届いた分から向きを判定し、その間に次のまとまりを取る（1 枚でも取れなければ、全体をやめて知らせる）
+    const CHUNK = 12;
+    const parts = sel.flatMap((s, ri) => Array.from({ length: Math.ceil(s.files.length / CHUNK) }, (_, i) => ({ ri, es: s.files.slice(i * CHUNK, (i + 1) * CHUNK) })));
+    let done = 0;
+    await inTurn(
+      parts,
+      async ({ es }) => {
+        const files: File[] = [];
+        for (const [i, f] of (await dbx.thumbnails(es.map((e) => e.path))).entries()) {
+          check();
+          files.push(f ?? (await dbx.download(es[i].path)));
+        }
+        return files;
+      },
+      async (files, { ri, es }) => {
+        check();
+        msg(`写真を読み込み、向きを判定中… ${done} / ${all.length} 枚`);
+        await analyzeInto(next[ri], files, es.map((e) => (signal?: AbortSignal) => dbx.download(e.path, signal)), () => msg(`写真を読み込み、向きを判定中… ${++done} / ${all.length} 枚`));
+      },
+    );
     check();
   } catch (e) {
     if (cancelled) return;
@@ -1734,6 +1734,7 @@ async function showFinish() {
     await Promise.all(F.LOGO_SHAPES.map(async (s) => (logoOk[s.id] = !!(await F.loadLogo(BASE, s.id)))));
     await F.prepareLogo(BASE, fin.logo.shape);
   } else if (fin.logo.shape) await F.prepareLogo(BASE, fin.logo.shape);
+  fetchAhead(list.flatMap(shotsOf));
   const restore = setScreen('finish');
   const changed = !finFrom || !F.sameFinish(fin, finFrom.settings);
   const outCount = list.length * (kind === 'singles' ? 2 : 1);
@@ -2277,11 +2278,7 @@ function shotsOf(it: F.Item): Shot[] {
 /** 元サイズの写真を読んでから fn を実行し、終わったら手放す */
 async function withFull<T>(used: Shot[], msg: (t: string) => void, fn: () => Promise<T> | T): Promise<T> {
   try {
-    for (const s of used) {
-      if (s.full) continue;
-      if (s.fetchFull) msg(`元サイズの写真をダウンロード中…（${s.name}）`);
-      s.full = await loadPhoto(s.fetchFull ? await s.fetchFull() : s.file, 3200, s.rot ?? 0);
-    }
+    await loadFull(used, (f, s) => loadPhoto(f, 3200, s.rot ?? 0), (_, s) => s.fetchFull && msg(`元サイズの写真を読み込み中…（${s.name}）`));
     return await fn();
   } finally {
     for (const s of used) s.full = undefined;

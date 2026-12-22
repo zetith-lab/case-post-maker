@@ -1,0 +1,217 @@
+/**
+ * 読み込み・書き出しにかかる秒数を測る（にせの Dropbox・描いた顔。外への通信は止める）。
+ *   npx vite --config lab/vite.config.ts --port 5194 --strictPort   … 先に動かしておく
+ *   PORT=5194 node lab/speed.mjs a          … ② の秒数（b は ①。変更前の版でも動く。ほかと同時に動かさない）
+ *   PORT=5194 node lab/speed.mjs free       … 手放す・入れ替え（fail は失敗、read は 429・一部失敗・途中でやめる。並べて動かしてよい）
+ */
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const port = process.env.PORT ?? 5194, part = process.argv[2] ?? 'a';
+const dbg = 9400 + (port % 100) * 10 + ['a', 'b', 'free', 'fail', 'read'].indexOf(part);
+const profile = mkdtempSync(join(tmpdir(), 'lab-speed-'));
+const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
+  '--headless=new', `--remote-debugging-port=${dbg}`, `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking',
+  '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost', 'about:blank',
+], { stdio: 'ignore' });
+
+/** ページの中で動かす */
+async function page(part) {
+  const F = await import('/lab/fake-dropbox.ts');
+  await F.install();
+  const St = await import('/src/assistant/state.ts'), D = await import('/src/dropbox.ts');
+  const Ph = await import('/src/assistant/photos.ts'), Ex = await import('/src/assistant/export.ts');
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (f, ms = 120000) => {
+    for (const t = performance.now(); ; await sleep(10)) {
+      const v = f();
+      if (v) return v;
+      if (performance.now() - t > ms) throw new Error(`時間切れ ${f} ${St.host.screen()} ${document.body.innerText.slice(0, 300)}`);
+    }
+  };
+  const $ = (q) => document.querySelector(q);
+  const byText = (t) => [...document.querySelectorAll('button')].reverse().find((b) => b.innerText.includes(t) && !b.disabled);
+  const timed = async (f) => {
+    const t = performance.now();
+    await f();
+    return Math.round(performance.now() - t) / 1000;
+  };
+  await until(() => St.host.models() === 'ready');
+  // 1 回 27 枚にする
+  for (const k of [...F.files.keys()]) {
+    const b = await F.files.get(k)();
+    for (const n of ['', '_2', '_3']) F.files.set(k.replace('.JPG', `${n}.JPG`), async () => b);
+  }
+  Object.assign(F.opt, { wait: 150, thumb: 150, full: 1500 });
+  const P = (await D.suggestPatients('99001'))[0], ss = await D.sessions(P);
+  const sel = [ss.find(D.isBefore), ss.at(-1)];
+  const out = { 条件: { ...F.opt, 枚数: sel.map((s) => s.files.length) } };
+  const load2 = () => St.loadSessions(P, sel, () => {});
+  const names = () => St.S.rounds.map((r) => r.shots.map((s) => s.name).join()).join('/');
+  const fresh = () => (F.got.length = 0);
+  const dup = () => F.got.filter((g) => !g.aborted).length - new Set(F.got.filter((g) => !g.aborted).map((g) => g.path)).size;
+  const go = async (dwell) => {
+    St.start(St.store.list().at(-1));
+    fresh();
+    Ph.openPhotos();
+    await sleep(dwell);
+  };
+  const run2 = async () => {
+    Ex.openExport();
+    (await until(() => $('[data-run]:not([disabled])'))).click();
+    const no = await until(() => byText('保存しない'), 5000);
+    return timed(async () => (no.click(), await until(() => /ダウンロードしました|書き出せませんでした/.test(document.body.innerText))));
+  };
+  if (part === 'a' || part === 'b') await load2(); // 1 回目は解析の準備が入るので捨てる
+  // ②
+  if (part === 'a') {
+  out['②読み込み'] = await timed(load2);
+  out.順番 = names() === sel.map((s) => s.files.map((e) => e.name).join()).join('/');
+  await go(0);
+  out['②書き出し_すぐ押す'] = await run2();
+  out['②使う写真'] = new Set(F.got.map((g) => g.path)).size;
+  out['②二重'] = dup();
+  await load2();
+  await go(10000);
+  out['②書き出し_10秒調整してから'] = await run2();
+  out['②二重_10秒'] = dup();
+  return out;
+  }
+  // ①
+  const load1 = async () => {
+    St.host.go.moriya(P);
+    const b = await until(() => $('#load'));
+    return timed(async () => (b.click(), await until(() => St.host.screen() === 'make')));
+  };
+  if (part === 'b') {
+  out['①読み込み'] = await load1();
+  const toFinish = async (dwell) => {
+    byText('投稿の比較ペア').click();
+    for (let i = 0; i < 5 && St.host.screen() !== 'finish'; i++) {
+      const was = St.host.screen();
+      (await until(() => $('#next:not([disabled])'))).click();
+      await until(() => St.host.screen() !== was);
+    }
+    await sleep(dwell);
+  };
+  const run1 = () => timed(async () => (await until(() => $('#next'))).click() ?? (await until(() => St.host.screen() === 'export')));
+  fresh();
+  await toFinish(0);
+  out['①書き出し_すぐ押す'] = await run1();
+  out['①使う写真'] = new Set(F.got.map((g) => g.path)).size;
+  out['①二重'] = dup();
+  await load1();
+  fresh();
+  await toFinish(10000);
+  out['①書き出し_10秒調整してから'] = await run1();
+  out['①二重_10秒'] = dup();
+  return out;
+  }
+
+  const Pf = await import('/src/prefetch.ts');
+  const c = (out.確かめ = {});
+  if (part === 'free') {
+  await load2();
+  await go(0);
+  await run2();
+  c.書き出し後に持っている = Pf.held();
+  St.host.go.top();
+  c.TOPに戻ると手放す = Pf.held();
+  // 取っている途中に TOP へ
+  await load2();
+  await go(700);
+  c.途中 = Pf.held();
+  St.host.go.top();
+  await sleep(50);
+  c.途中でTOPへ = { ...Pf.held(), 中止: F.got.filter((g) => g.aborted).length, 取り切った: F.got.filter((g) => !g.aborted).length };
+  // 患者を変えた（読み直した）
+  await load2();
+  await go(6000);
+  c.変える前 = Pf.held();
+  St.reset({ ...P, path: P.path + 'x' }, []);
+  c.患者を変えた = Pf.held();
+  // 入れ替え
+  await load2();
+  await go(6000);
+  const l = St.allPhotos(St.S.doc)[0], other = St.befores().find((s) => !St.allPhotos(St.S.doc).some((x) => x.shotId === s.id));
+  const M = await import('/src/doc/model.ts');
+  const h0 = Pf.held().files, n0 = F.got.length;
+  St.commit(M.updateLayers(St.S.doc, l.id, { shotId: other.id }));
+  Ph.openPhotos();
+  await sleep(2500);
+  c.入れ替え = { 前: h0, 後: Pf.held().files, 取った: F.got.length - n0 };
+  }
+  if (part === 'fail') {
+  // 裏での取得が全部失敗 → 書き出しで取り直す
+  await load2();
+  Object.assign(F.fail, { what: 'download', times: 999, after: 0 });
+  await go(6000);
+  c.失敗中 = Pf.held();
+  F.fail.times = 0;
+  await run2();
+  c.失敗のあとの書き出し = /ダウンロードしました/.test(document.body.innerText);
+  // 書き出しでも失敗 → 知らせて、もう一度押せば書き出せる
+  await load2();
+  Object.assign(F.fail, { what: 'download', times: 999, after: 0 });
+  await go(0);
+  await run2();
+  c.書き出しも失敗 = { 知らせた: /書き出せませんでした/.test(document.body.innerText), full残り: St.S.rounds.flatMap((r) => r.shots).filter((s) => s.full).length };
+  F.fail.times = 0;
+  document.querySelectorAll('[role=status]').forEach((e) => e.remove());
+  await run2();
+  c.もう一度 = /ダウンロードしました/.test(document.body.innerText);
+  }
+  if (part === 'read') {
+  // 429
+  F.calls.length = 0;
+  Object.assign(F.opt, { busy: 2, retry: 2 });
+  c['429_読み込み'] = await timed(load2);
+  c['429_送った時刻'] = F.calls.filter((x) => /thumb/.test(x.at)).slice(0, 5).map((x) => [Math.round(x.t - F.calls[0].t), x.status]);
+  c['429_順番と枚数'] = names() === sel.map((s) => s.files.map((e) => e.name).join()).join('/') && !St.S.load;
+  // 一部だけ失敗 → もう一度読む
+  Object.assign(F.fail, { what: 'thumb', times: 0, after: 0 });
+  const gone = sel[1].files[3].path, keep = F.files.get(gone);
+  F.files.set(gone, async () => new Blob(['x'], { type: 'image/jpeg' }));
+  await load2();
+  c.一部失敗 = St.S.load?.failed.map((f) => f.entry.name);
+  F.files.set(gone, keep);
+  await St.retry(() => {});
+  c.読み直し = [St.S.load, St.S.rounds.map((r) => r.shots.length)];
+  // 途中でやめる
+  const j = load2();
+  await until(() => St.S.rounds[0]?.shots.length > 3);
+  St.reset(null, []);
+  c.途中でやめる = [await j, St.S.rounds.length];
+  }
+  return out;
+}
+
+try {
+  let tab;
+  for (let i = 0; i < 50 && !tab; i++) {
+    await wait(200);
+    tab = (await fetch(`http://localhost:${dbg}/json`).then((r) => r.json()).catch(() => [])).find((t) => t.type === 'page');
+  }
+  const ws = new WebSocket(tab.webSocketDebuggerUrl);
+  await new Promise((r) => (ws.onopen = r));
+  let id = 0;
+  const jobs = new Map();
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    jobs.get(m.id)?.(m.result ?? m);
+  };
+  const cdp = (method, params = {}) => new Promise((r) => (jobs.set(++id, r), ws.send(JSON.stringify({ id, method, params }))));
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+  await cdp('Page.navigate', { url: `http://localhost:${port}/` });
+  await wait(3000);
+  const r = await cdp('Runtime.evaluate', { expression: `(${page})(${JSON.stringify(part)})`, awaitPromise: true, returnByValue: true });
+  console.log(r.exceptionDetails ? (r.exceptionDetails.exception?.description ?? r) : JSON.stringify(r.result.value, null, 1));
+  ws.close();
+} finally {
+  chrome.kill();
+  await wait(500);
+  rmSync(profile, { recursive: true, force: true });
+}

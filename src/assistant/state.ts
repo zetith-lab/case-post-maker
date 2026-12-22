@@ -10,6 +10,7 @@ import { dropboxTypeAdapter, localTypeAdapter, TypeStore } from '../doc/typestor
 import type { CaseType, Doc, Page, PhotoLabel, PhotoLayer, RenderCtx } from '../doc/types';
 import * as dbx from '../dropbox';
 import * as PF from '../profile';
+import { drop, inTurn } from '../prefetch';
 import type { Part } from '../render';
 import { toast } from '../ui/motion';
 import { fakeRound } from './sample-face';
@@ -355,6 +356,7 @@ const changed = () => onChange();
 /* ---------- 読み込み ---------- */
 export function reset(patient: dbx.Patient | null, rounds: Round[], sessions: string[] = []) {
   if (S.load) S.load.stop = true;
+  drop();
   clearRenderCache();
   Object.assign(S, { patient, rounds, sessions, type: null, doc: null, off: new Set(), sel: null, hist: [], hi: -1, load: null });
   pickAfter();
@@ -385,43 +387,60 @@ async function read(jobs: Load['failed'], onStep: () => void): Promise<boolean> 
   const me: Load = { done: 0, all: jobs.length, failed: [], error: '', stop: false };
   S.load = me;
   const CHUNK = 12;
-  for (let i = 0; i < jobs.length && !me.stop; ) {
-    // 同じ回の写真をまとめて取る（届いた分から向きを判定していく）
-    const round = jobs[i].round;
-    const part = jobs.slice(i, i + CHUNK).filter((j) => j.round === round);
-    i += part.length;
-    const got: { file: File; entry: dbx.Entry }[] = [];
+  // 同じ回の写真をまとめて取る（届いた分から向きを判定し、その間に次のまとまりを取る）
+  const parts: Load['failed'][] = [];
+  for (const j of jobs) {
+    const p = parts[parts.length - 1];
+    if (p && p.length < CHUNK && p[0].round === j.round) p.push(j);
+    else parts.push([j]);
+  }
+  /** 縮小版を取る。縮小版がない写真は元の写真を取る。取れなかった写真は null、まとめて取れなかったら Error */
+  const fetchPart = async (part: Load['failed']): Promise<(File | null)[] | Error> => {
     try {
-      const th = await dbx.thumbnails(part.map((j) => j.entry.path));
-      for (const [k, f] of th.entries()) {
-        if (me.stop) return false;
-        const e = part[k].entry;
-        try {
-          got.push({ file: f ?? (await dbx.download(e.path)), entry: e });
-        } catch (err) {
-          console.error(err);
-          me.failed.push(part[k]);
-          me.done++;
-        }
+      const out: (File | null)[] = [];
+      for (const [k, f] of (await dbx.thumbnails(part.map((j) => j.entry.path))).entries()) {
+        if (me.stop) break;
+        out.push(
+          f ??
+            (await dbx.download(part[k].entry.path).catch((err) => {
+              console.error(err);
+              return null;
+            })),
+        );
       }
+      return out;
     } catch (err) {
       console.error(err);
-      me.error = String((err as Error).message ?? err);
+      return err instanceof Error ? err : new Error(String(err));
+    }
+  };
+  await inTurn(parts, fetchPart, async (files, part) => {
+    if (me.stop) return false;
+    const round = part[0].round;
+    const got: { file: File; entry: dbx.Entry }[] = [];
+    if (files instanceof Error) {
+      me.error = files.message;
       me.failed.push(...part);
       me.done += part.length;
       onStep();
-      continue;
+      return;
     }
-    if (me.stop) return false;
+    for (const [k, file] of files.entries()) {
+      if (file) got.push({ file, entry: part[k].entry });
+      else {
+        me.failed.push(part[k]);
+        me.done++;
+      }
+    }
     const r = S.rounds[round];
-    await host.analyze(r, got.map((g) => g.file), got.map((g) => () => dbx.download(g.entry.path)), () => {
+    await host.analyze(r, got.map((g) => g.file), got.map((g) => (signal?: AbortSignal) => dbx.download(g.entry.path, signal)), () => {
       me.done++;
       if (!me.stop) onStep();
     });
     if (me.stop) return false;
     const in_ = new Set(r.shots.map((s) => s.name));
     for (const g of got) if (!in_.has(g.file.name)) me.failed.push({ round, entry: g.entry });
-  }
+  });
   if (me.stop) return false;
   me.done = me.all;
   if (!me.failed.length) S.load = null;

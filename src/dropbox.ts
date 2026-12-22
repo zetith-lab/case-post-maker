@@ -258,8 +258,31 @@ export function account(): Promise<Account> {
   return acct;
 }
 
+/** 混み合っていると言われたとき（429）、次に送ってよい時刻。並べて送っているほかの読み込みも、ここまで待つ */
+let quietUntil = 0;
+const MAX_QUIET = 120;
+const pause = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((res, rej) => {
+    const stop = () => (clearTimeout(t), rej(signal!.reason));
+    const t = setTimeout(() => (signal?.removeEventListener('abort', stop), res()), ms);
+    if (signal?.aborted) stop();
+    else signal?.addEventListener('abort', stop, { once: true });
+  });
+/** 読むための呼び出し。回数制限（429）が返ったら Retry-After の秒数だけ待って送り直す（4 回まで） */
+async function ask(url: string, init: RequestInit & { signal?: AbortSignal }): Promise<Response> {
+  for (let tries = 0; ; tries++) {
+    for (let ms; (ms = quietUntil - Date.now()) > 0; ) await pause(ms, init.signal);
+    const r = await fetch(url, init);
+    if (r.status !== 429 || tries >= 4) return r;
+    const sec = Number(r.headers.get('Retry-After')) || 2;
+    // 長く待つように言われたときは、画面を止めたままにせず、失敗として伝える
+    if (sec > MAX_QUIET) return r;
+    quietUntil = Math.max(quietUntil, Date.now() + sec * 1000);
+  }
+}
+
 async function rpc(endpoint: string, body: unknown) {
-  const r = await fetch('https://api.dropboxapi.com/2/' + endpoint, {
+  const r = await ask('https://api.dropboxapi.com/2/' + endpoint, {
     method: 'POST',
     headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json', ...(await pathRoot()) },
     body: JSON.stringify(body),
@@ -283,10 +306,11 @@ export async function listFolder(path: string, recursive = false): Promise<Entry
   }));
 }
 
-export async function download(path: string): Promise<File> {
-  const r = await fetch('https://content.dropboxapi.com/2/files/download', {
+export async function download(path: string, signal?: AbortSignal): Promise<File> {
+  const r = await ask('https://content.dropboxapi.com/2/files/download', {
     method: 'POST',
     headers: { Authorization: `Bearer ${await token()}`, 'Dropbox-API-Arg': headerJson({ path }), ...(await pathRoot()) },
+    signal,
   });
   if (!r.ok) throw new Error(`ダウンロード失敗（${r.status}）: ${path.split('/').pop()}`);
   const name = path.split('/').pop()!;
@@ -303,7 +327,7 @@ export async function thumbnails(paths: string[], onProgress?: (done: number) =>
   const out: (File | null)[] = [];
   for (let i = 0; i < paths.length; i += 25) {
     const chunk = paths.slice(i, i + 25);
-    const r = await fetch('https://content.dropboxapi.com/2/files/get_thumbnail_batch', {
+    const r = await ask('https://content.dropboxapi.com/2/files/get_thumbnail_batch', {
       method: 'POST',
       headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json', ...(await pathRoot()) },
       body: JSON.stringify({

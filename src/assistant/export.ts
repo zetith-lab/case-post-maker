@@ -6,7 +6,7 @@ import * as dbx from '../dropbox';
 import { icon } from '../icons';
 import * as MS from '../master';
 import { ring, shake, toast } from '../ui/motion';
-import { canShare, giveFiles, withFull } from './files';
+import { canShare, fetchAhead, giveFiles, withFull } from './files';
 import { startManual } from './manual-bridge';
 import { bar, esc, num, on, overlay, pic, view } from './parts';
 import { askSave, showFolder } from './save-choice';
@@ -126,6 +126,7 @@ function chooseProc(token: string) {
 /* ---------- 画面 ---------- */
 function draw() {
   if (!S.doc || !S.type) return openTypes();
+  fetchAhead();
   const t = S.type, fs = pagesOut(), r = current();
   const tick = `<span class="tick on">${icon('check', 14)}</span>`;
   const save = () => {

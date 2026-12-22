@@ -12,6 +12,7 @@ import { newSide, PART_LABEL, type Part, type Side } from '../render';
 import { bindSwitch, skeleton, switchHtml, toast } from '../ui/motion';
 import { openEditType } from './edittype';
 import { openExport } from './export';
+import { fetchAhead } from './files';
 import { startManual } from './manual-bridge';
 import { bar, bindLoad, esc, loadLine, num, on, overlay, pic, placeOf, put, spec, thumbOf, unitName, view } from './parts';
 import { again, backToPatient, cancelLoad } from './patient';
@@ -48,6 +49,7 @@ function drawWaiting() {
 
 function draw() {
   const doc = S.doc!, type = S.type!;
+  fetchAhead();
   const us = unitsOf(doc);
   const n = us.filter((u) => !S.off.has(u[0].id)).reduce((v, u) => v + u.length, 0);
   const h = us.length > 2 ? 320 : 560;

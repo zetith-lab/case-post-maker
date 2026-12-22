@@ -11,7 +11,18 @@ import { REAL_SETS } from './real-photos';
 export const files = new Map<string, () => Promise<Blob>>();
 /** 失敗させたいとき：'upload'（書けない）・'scope'（権限なし）・'thumb'（小さい写真が取れない → 元の写真で読み直す）・'read'（どちらも読めない）と、あと何回失敗させるか */
 export const fail: { what: string; times: number; after: number } = { what: '', times: 0, after: 0 };
-export const opt = { wait: 60 };
+/** 待ち時間（ミリ秒）。wait＝呼び出しごと、thumb＝縮小版 1 枚ごと、full＝元の写真 1 枚ごと。busy＝あと何回 429 を返すか（retry 秒待つように言う） */
+export const opt = { wait: 60, thumb: 0, full: 0, busy: 0, retry: 1 };
+/** 元の写真を取った記録（どれを・いつからいつまで・途中でやめたか）。二重に取っていないかを見る */
+export const got: { path: string; from: number; to: number; aborted?: boolean }[] = [];
+export const calls: { at: string; t: number; status: number }[] = [];
+const sleep = (ms: number, signal?: AbortSignal | null) =>
+  new Promise<void>((r, x) => {
+    const stop = () => (clearTimeout(t), x(new DOMException('aborted', 'AbortError')));
+    const t = setTimeout(() => (signal?.removeEventListener('abort', stop), r()), ms);
+    if (signal?.aborted) stop();
+    else signal?.addEventListener('abort', stop, { once: true });
+  });
 const ROOT = '/症例写真';
 const DIR = `${ROOT}/見本医師/銀_99001_ミホン ハナ_鼻尖形成_小鼻縮小`;
 const failing = (what: string) => {
@@ -65,8 +76,11 @@ const realFetch = window.fetch.bind(window);
 const fake: typeof fetch = async (input, init) => {
   const url = String(input instanceof Request ? input.url : input);
   if (!/dropbox/.test(url) || url.startsWith(location.origin)) return realFetch(input as RequestInfo, init);
-  await new Promise((r) => setTimeout(r, opt.wait));
   const at = url.replace(/^https:\/\/[^/]+\//, '');
+  await sleep(opt.wait, init?.signal);
+  const busy = opt.busy > 0 && /thumbnail|download/.test(at);
+  calls.push({ at, t: performance.now(), status: busy ? 429 : 200 });
+  if (busy) return opt.busy--, new Response('{}', { status: 429, headers: { 'Retry-After': String(opt.retry) } });
   const head = new Headers(init?.headers);
   const arg = JSON.parse(head.get('Dropbox-API-Arg') ?? (typeof init?.body === 'string' ? init.body : '{}') ?? '{}');
   switch (at) {
@@ -87,11 +101,22 @@ const fake: typeof fetch = async (input, init) => {
     case '2/files/list_folder': return json({ entries: list(arg.path, !!arg.recursive), has_more: false });
     case '2/files/get_thumbnail_batch': {
       const entries = [];
+      await sleep(opt.thumb * arg.entries.length, init?.signal);
       for (const e of arg.entries as { path: string }[]) entries.push(failing('thumb') || fail.what === 'read' && fail.times > 0 ? { '.tag': 'failure' } : { '.tag': 'success', thumbnail: await b64(await files.get(e.path)!()) });
       return json({ entries });
     }
     case '2/files/download': {
       const f = files.get(arg.path);
+      const log: (typeof got)[number] = { path: arg.path, from: performance.now(), to: 0 };
+      got.push(log);
+      try {
+        await sleep(opt.full, init?.signal);
+      } catch (e) {
+        log.aborted = true;
+        throw e;
+      } finally {
+        log.to = performance.now();
+      }
       if (!f || failing('download') || failing('read')) return json({ error_summary: 'path/not_found/' }, 409);
       return new Response(await f());
     }

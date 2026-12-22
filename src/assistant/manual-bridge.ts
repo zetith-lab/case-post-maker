@@ -9,11 +9,12 @@ import { exportDoc } from '../doc/export';
 import type { Doc, RenderCtx } from '../doc/types';
 import * as dbx from '../dropbox';
 import { toast } from '../ui/motion';
-import { giveFiles, withFull } from './files';
+import { want } from '../prefetch';
+import { giveFiles, shotsOf, withFull } from './files';
 import { thumbOf } from './parts';
 import { forgetMade } from './patient';
 import { askSave } from './save-choice';
-import { allPhotos, ctx, host, roundShort, S } from './state';
+import { allPhotos, ctx, host, roundShort, S, shotOf } from './state';
 
 type Start =
   | { from: 'blank'; w?: number; h?: number; name?: string }
@@ -50,6 +51,27 @@ function saveTarget(doc: Doc): { p: NonNullable<typeof S.patient>; rounds: strin
   return { p, rounds: (after.length ? after : rs).map((r) => r.name), what: doc.name || 'カスタム', date: new Date() };
 }
 
+/**
+ * 描いた写真を覚えて、元サイズを裏で取っておく。
+ * 編集画面からは「今の作品」が届かないので、最近描いた順に AHEAD 枚まで（外した写真も、あふれるまでは残る）
+ */
+const AHEAD = 12;
+function watched(c: RenderCtx, first: string[]): RenderCtx {
+  let seen = first.slice(0, AHEAD);
+  const tell = () => want(shotsOf(seen));
+  if (seen.length) tell();
+  return {
+    ...c,
+    photo(id) {
+      if (host.screen() === 'manual' && !seen.includes(id) && shotOf(id)?.fetchFull) {
+        seen = [id, ...seen].slice(0, AHEAD);
+        tell();
+      }
+      return c.photo(id);
+    },
+  };
+}
+
 /** back は、手動の画面を閉じたときに戻る先 */
 export async function startManual(start: Start, back: () => void) {
   if (!found) return toast('カスタムの編集画面は、まだこの版に入っていません');
@@ -65,7 +87,7 @@ export async function startManual(start: Start, back: () => void) {
   m.openManual({
     root: host.app,
     start,
-    ctx,
+    ctx: watched(ctx, start.from === 'doc' ? allPhotos(start.doc).flatMap((l) => l.shotId ?? []) : []),
     shots: S.rounds.flatMap((r) => r.shots.filter((s) => !s.skip).map((s) => ({ id: s.id, label: `${roundShort(r)}・${ANGLE_LABEL[s.angle]}`, round: roundShort(r), angle: ANGLE_LABEL[s.angle], thumb: thumbOf(s, 180, 240) }))),
     onExit: () => back(), // 手動で直した作品は ② には戻さない（② の画面は自分の型の形だけを扱う）
     // canSaveToDropbox は渡さない（manual 側の小さなチェックは出さず、書き出しのあとにここで毎回聞く）
