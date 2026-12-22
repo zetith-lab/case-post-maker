@@ -586,6 +586,10 @@ async function legacyCreatedRoot(p: Patient): Promise<string> {
   return `${base}/${CREATED_DIR}/${doctor}/${seg[seg.length - 1]}`;
 }
 
+/** 保存先のフォルダ（3つのモードで同じ。確認の表示にも使う）: <患者フォルダ>/作成画像/<YYYY-MM-DD>_<撮影回>_<作ったもの> */
+export const createdFolder = (p: Patient, o: { rounds: string[]; what: string; date?: Date }): string =>
+  `${createdRoot(p)}/${ymd(o.date ?? new Date())}_${o.rounds.map(part).join('・') || '-'}_${part(o.what)}`;
+
 /**
  * 作った画像を作成済みのフォルダに書き足す。
  * 置き場所: <患者フォルダ>/作成画像/<YYYY-MM-DD>_<撮影回>_<作ったもの>/
@@ -599,7 +603,7 @@ export async function uploadCreated(
   onSaved?: (done: number, path: string) => void,
 ): Promise<{ folder: string; paths: string[] }> {
   return online(async () => {
-    const folder = `${createdRoot(p)}/${ymd(o.date ?? new Date())}_${o.rounds.map(part).join('・') || '-'}_${part(o.what)}`;
+    const folder = createdFolder(p, o);
     const paths: string[] = [];
     // 同じフォルダへ同時に書くと Dropbox に断られることがあるので、1枚ずつ送る
     for (const f of files) {

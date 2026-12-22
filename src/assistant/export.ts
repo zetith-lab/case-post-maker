@@ -5,10 +5,11 @@ import type { Doc, Page } from '../doc/types';
 import * as dbx from '../dropbox';
 import { icon } from '../icons';
 import * as MS from '../master';
-import { bindSwitch, ring, shake, switchHtml, toast } from '../ui/motion';
+import { ring, shake, toast } from '../ui/motion';
 import { canShare, giveFiles, withFull } from './files';
 import { startManual } from './manual-bridge';
 import { bar, esc, num, on, overlay, pic, view } from './parts';
+import { askSave, showFolder } from './save-choice';
 import { backToPatient, forgetMade } from './patient';
 import { openPhotos } from './photos';
 import { showTop } from './top';
@@ -126,20 +127,19 @@ function chooseProc(token: string) {
 function draw() {
   if (!S.doc || !S.type) return openTypes();
   const t = S.type, fs = pagesOut(), r = current();
-  const folder = `${ymd(r?.date ?? new Date())}_${roundNow()}_${t.name}`;
   const tick = `<span class="tick on">${icon('check', 14)}</span>`;
   const save = () => {
-    if (!S.patient) return '<small>端末の写真から作ったものは、Dropbox の作成済みには保存しません</small>';
+    if (!S.patient) return '<small>端末の写真から作ったものは、Dropbox には保存しません</small>';
     if (r) {
       if (r.saving) return `<span class="ok"><span class="m-spin"></span><span>Dropbox に保存中　${num(`${r.saved} / ${r.files.length}`)} 枚</span></span>`;
-      if (r.folder && r.saved >= r.files.length) return `<span class="ok">${tick}<b>作成済みに ${num(r.files.length)} 枚保存しました</b></span><small>${esc(r.folder.replace(/^\//, '').replace(/\//g, ' / '))}</small>`;
+      if (r.folder && r.saved >= r.files.length) return `<span class="ok">${tick}<b>Dropbox に ${num(r.files.length)} 枚保存しました</b></span><small>${esc(r.folder.replace(/^\//, '').replace(/\//g, ' / '))}</small>`;
       if (r.error)
         return `<p class="alert">${icon('warn', 18)}<span>${r.saved ? `${r.files.length} 枚のうち ${r.saved} 枚だけ保存できました。` : 'Dropbox に保存できませんでした。'}${esc(r.error)}</span></p>
           ${r.relogin ? `<button class="sub" data-relogin>ログインし直す</button><small>Dropbox の画面に移ります。先にダウンロードしてから押してください。戻ったら、TOP の最近の患者の「続きから」で開けます</small>` : `<button class="sub" data-savemore>${icon('refresh', 18)}${r.saved ? `残りの ${r.files.length - r.saved} 枚を` : ''}もう一度保存</button>`}`;
-      return canSave() ? `<button class="sub" data-savemore>${icon('folder', 18)}Dropbox の作成済みにも保存</button>` : '';
+      return canSave() ? `<button class="sub" data-savemore>${icon('folder', 18)}Dropbox にも保存</button>` : '';
     }
     if (!canSave()) return '<small>Dropbox にログインすると、作成済みにも保存できます</small>';
-    return `<div class="opt"><span>Dropbox の作成済みにも保存<small style="display:block">${entry.dropbox ? esc(folder) : '保存しません'}</small></span>${switchHtml('dbx', entry.dropbox, 'Dropbox の作成済みにも保存')}</div>`;
+    return `<small>書き出すときに、Dropbox にも保存するか聞きます（保存先：${esc(showFolder(dbx.createdFolder(S.patient, { rounds: [roundNow()], what: t.name, date: new Date() })))}）</small>`;
   };
   const main = busy
     ? `<span class="ok" data-busy><span data-ring></span><span data-msg>${busy.text}</span></span><button class="sub" data-stop>やめる</button>`
@@ -187,8 +187,6 @@ function draw() {
   });
   on(root, '[data-copy]', (b) => void copy(b.dataset.copy!));
   on(root, '[data-proc]', (b) => chooseProc(b.dataset.proc!));
-  const sw = root.querySelector<HTMLElement>('#dbx');
-  if (sw) bindSwitch(sw, (v) => (setEntry({ dropbox: v }), draw()));
 }
 let setBusy: (text: string, p: number) => void = () => {};
 
@@ -196,6 +194,8 @@ let setBusy: (text: string, p: number) => void = () => {};
 async function run() {
   if (busy) return;
   const doc = S.doc!, off = offKey(), fs = pagesOut(), what = S.type!.name;
+  // 患者を選んでいるときは、書き出しの最初に毎回「Dropbox にも保存しますか？」と聞く
+  const wantSave = canSave() && (await askSave(S.patient!, { rounds: [roundNow()], what, date: new Date() }, fs.length));
   const stop = new AbortController();
   busy = { text: '準備中', p: 0, stop };
   draw();
@@ -231,7 +231,7 @@ async function run() {
   const r: Out = { doc, off, files, given: false, giving: false, shared: canShare(files), date: new Date(), saving: false, saved: 0, folder: '', error: '', relogin: false };
   out = r;
   if (S.patient) host.pushRecent(S.patient, { lastA: what });
-  const save = entry.dropbox && canSave() ? save1(r) : null;
+  const save = wantSave ? save1(r) : null;
   await give(r);
   await save;
 }
@@ -267,7 +267,7 @@ async function save1(r: Out) {
       if (shown() && current() === r) draw();
     });
     r.folder = folder;
-    toast(`Dropbox の作成済みに ${r.files.length} 枚保存しました`);
+    toast(`Dropbox の作成画像に ${r.files.length} 枚保存しました`);
     forgetMade(p);
   } catch (e) {
     console.error(e);

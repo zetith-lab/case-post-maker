@@ -2250,7 +2250,7 @@ async function doExport() {
 type SaveTo = { p: dbx.Patient; rounds: string[]; what: string } | string;
 function createdInfo(used: Shot[]): SaveTo {
   // 複数症例には別の患者の写真も入るので、1人の患者のフォルダには入れない
-  if (kind === 'multi') return '複数症例の画像は、Dropbox の作成済みには保存できません（患者ごとに分けて保存するため）。';
+  if (kind === 'multi') return '複数症例の画像は、Dropbox には保存できません（患者ごとに分けて保存するため）。';
   if (!patient || !roundSessions.length) return '';
   const rs = rounds.filter((r) => r.shots.some((s) => used.includes(s)));
   const after = rs.filter((r) => !r.isBefore);
@@ -2342,7 +2342,7 @@ function showExport(files: { file: File; prev: HTMLCanvasElement }[], to: SaveTo
   const foot = h(`<div class="foot">
     <button class="btn" id="share">${icon('share', 18)}${canShare ? `${files.length}枚を写真に保存` : `${files.length}枚をダウンロード`}</button>
     <div class="cont">
-      ${typeof to === 'string' ? (to ? `<p class="note">${esc(to)}</p>` : '') : `<button class="btn ghost" id="dbxsave">${icon('folder', 18)}<span>Dropbox の作成済みに保存</span></button><div class="cont" id="dbxst" role="status"></div>`}
+      ${typeof to === 'string' ? (to ? `<p class="note">${esc(to)}</p>` : '') : `<p class="note" style="word-break:break-all">Dropbox にも保存しますか？　保存先：${esc(dbx.createdFolder(to.p, to).replace(/^\//, '').replace(/\//g, ' / '))}</p><button class="btn ghost" id="dbxsave">${icon('folder', 18)}<span>Dropbox にも保存する</span></button><div class="cont" id="dbxst" role="status"></div>`}
       <button class="btn ghost" id="again">${icon('refresh', 18)}${patient ? '同じ患者で別のものを作る' : '別のものを作る'}</button>
       ${kind === 'pair' || kind === 'stack' ? `<button class="btn ghost" id="stock">${icon('plus', 18)}複数症例のストックに入れる<small class="note">（${stock.length}件）</small></button>` : ''}
       <div class="two"><button class="btn ghost" id="prompt">${icon('copy', 18)}依頼文</button><button class="btn ghost" id="top">TOP へ</button></div></div></div>`);
@@ -2382,7 +2382,7 @@ function showExport(files: { file: File; prev: HTMLCanvasElement }[], to: SaveTo
   $('#top').onclick = () => showTop();
 }
 
-/** 「Dropbox の作成済みに保存」ボタンの動き。進み具合・保存先・できなかった理由を st に出す */
+/** 「Dropbox にも保存する」ボタンの動き。進み具合・保存先・できなかった理由を st に出す */
 function bindCreated(files: File[], to: Exclude<SaveTo, string>, b: HTMLButtonElement, st: HTMLElement) {
   const text = (t: string) => ($('span', b).textContent = t);
   const date = new Date();
@@ -2396,7 +2396,7 @@ function bindCreated(files: File[], to: Exclude<SaveTo, string>, b: HTMLButtonEl
     try {
       const { folder } = await sendButton(b, () => dbx.uploadCreated(to.p, { ...to, date }, files.slice(start), (n) => ((done = start + n), busy())));
       st.replaceChildren(h(`<p class="note">${files.length}枚を保存しました。場所：${esc(folder.replace(/^\//, '').replace(/\//g, ' / '))}</p>`));
-      notice(`Dropbox の作成済みに ${files.length} 枚保存しました`);
+      notice(`Dropbox の作成画像に ${files.length} 枚保存しました`);
       // sendButton は少しすると元のボタンに戻すので、その後で「保存済み」にする（同じ画像を二重に保存しないように）
       setTimeout(() => {
         text('Dropbox に保存済み');
