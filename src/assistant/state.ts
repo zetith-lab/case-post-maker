@@ -291,14 +291,23 @@ export function unitsOf(d: Doc): Page[][] {
 export const lacks = (u: Page[]) => u.flatMap(photosOf).filter((l) => !l.shotId);
 const lackOff = (d: Doc) => new Set(unitsOf(d).filter((u) => lacks(u).length).map((u) => u[0].id));
 
-/** 型を選んで、写真を入れた作品を作る */
+/**
+ * 型を選んで、写真を入れた作品を作る。
+ * 同じ患者で型を変えたときは、目元ぼかしのオンと手で直した位置を引き継ぐ（隠したはずの目元が、知らないうちに出ないように）
+ */
 export function start(t: CaseType) {
+  const old = S.doc ? allPhotos(S.doc) : [];
   S.type = t;
   S.o = { after: S.o.after, afterLabel: S.o.afterLabel };
   S.sel = null;
   S.hist = [];
   S.hi = -1;
-  const d = make(t, S.o);
+  let d = make(t, S.o);
+  const hide = old.some((l) => l.blurEyes);
+  for (const l of allPhotos(d)) {
+    const blurs = old.find((x) => x.blurs && x.blurs.shot === l.shotId)?.blurs;
+    if (hide || blurs) d = updateLayers(d, l.id, { blurEyes: hide || l.blurEyes, ...(blurs && { blurs }) });
+  }
   commit(d, lackOff(d));
 }
 

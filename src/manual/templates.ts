@@ -1,8 +1,9 @@
 /** マイテンプレート（この端末の localStorage。写真は入れずに配置だけ） */
 import type { Doc } from '../doc/types';
+import { pruneImages, TEMPLATES_KEY as KEY } from './image-store';
+import { keepImages } from './images';
 import { stripDoc, uid } from './ops';
 
-const KEY = 'aligne-manual-templates-v1';
 export interface MyTemplate { id: string; name: string; savedAt: string; doc: Doc }
 
 export function listTemplates(): MyTemplate[] {
@@ -22,6 +23,13 @@ function write(a: MyTemplate[]): boolean {
     return false;
   }
 }
-export const saveTemplate = (name: string, doc: Doc) =>
-  write([{ id: uid(), name, savedAt: new Date().toISOString(), doc: { ...stripDoc(doc), name } }, ...listTemplates()]);
-export const removeTemplate = (id: string) => write(listTemplates().filter((t) => t.id !== id));
+export async function saveTemplate(name: string, doc: Doc): Promise<boolean> {
+  await keepImages(doc);
+  const ok = write([{ id: uid(), name, savedAt: new Date().toISOString(), doc: { ...stripDoc(doc), name } }, ...listTemplates()]);
+  if (!ok) void pruneImages();
+  return ok;
+}
+export function removeTemplate(id: string): void {
+  write(listTemplates().filter((t) => t.id !== id));
+  void pruneImages();
+}

@@ -1,5 +1,6 @@
 /**
- * ③ で足した小さい画像・ロゴの置き場。画像は IndexedDB に入れ、この端末から外には出さない。
+ * ③ で足した画像・ロゴの置き場。画像は開いている間だけメモリに置き、この端末から外には出さない。
+ * 患者の写真が端末に残らないように、IndexedDB に入れるのはマイテンプレートに保存したときの、使っている画像だけ。
  * レイヤーの src にはキー（"mimg:…"）だけを入れる。
  *
  * 書き出す側も、`manualCtx(ctx)` で包んだ RenderCtx を使えば画像とロゴが描ける。
@@ -7,9 +8,8 @@
  */
 import type { Doc, RenderCtx } from '../doc/types';
 import { loadLogo } from '../finish';
+import { idb } from './image-store';
 
-const DB = 'aligne-manual';
-const STORE = 'images';
 const PRE = 'mimg:';
 const MAX = 2400;
 const mem = new Map<string, HTMLImageElement>();
@@ -24,27 +24,6 @@ export function onImageReady(f: () => void): () => void {
 }
 const ready = () => waiting.forEach((f) => f());
 
-function db(): Promise<IDBDatabase> {
-  return new Promise((res, rej) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  });
-}
-async function idb<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const d = await db();
-  try {
-    return await new Promise<T>((res, rej) => {
-      const t = d.transaction(STORE, mode);
-      const r = f(t.objectStore(STORE));
-      t.oncomplete = () => res(r.result);
-      t.onerror = t.onabort = () => rej(t.error);
-    });
-  } finally {
-    d.close();
-  }
-}
 const toImage = (url: string) =>
   new Promise<HTMLImageElement>((res, rej) => {
     const i = new Image();
@@ -54,7 +33,7 @@ const toImage = (url: string) =>
   });
 
 /** 端末の画像を足す。大きすぎるものは長辺 2400px に縮める（透明はそのまま残す） */
-export async function addImage(file: Blob): Promise<{ src: string; w: number; h: number; saved: boolean }> {
+export async function addImage(file: Blob): Promise<{ src: string; w: number; h: number }> {
   const url = URL.createObjectURL(file);
   let img: HTMLImageElement;
   try {
@@ -70,13 +49,23 @@ export async function addImage(file: Blob): Promise<{ src: string; w: number; h:
   const data = c.toDataURL(file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.95);
   const src = PRE + Math.random().toString(36).slice(2) + Date.now().toString(36);
   mem.set(src, await toImage(data));
-  let saved = true;
-  try {
-    await idb('readwrite', (s) => s.put(data, src));
-  } catch {
-    saved = false; // 保存できなくても、開いている間は使える
+  return { src, w: c.width, h: c.height };
+}
+/** 作品で使っている、足した画像 */
+export const addedIn = (doc: Doc): string[] => [
+  ...new Set(doc.pages.flatMap((p) => [p.bgImage?.src ?? '', ...p.layers.map((l) => (l.kind === 'image' ? l.src : ''))]).filter((s) => s.startsWith(PRE))),
+];
+/** マイテンプレートに保存する前に、使っている画像をこの端末に入れる */
+export async function keepImages(doc: Doc): Promise<void> {
+  for (const src of addedIn(doc)) {
+    const i = mem.get(src);
+    if (i) await idb('readwrite', (s) => s.put(i.src, src));
   }
-  return { src, w: c.width, h: c.height, saved };
+}
+/** 前の作品で足した画像をメモリから手放す（テンプレートの画像は、使うときに読み直す） */
+export function forgetImages(): void {
+  mem.clear();
+  for (const k of [...busy.keys()]) if (k.startsWith(PRE)) busy.delete(k);
 }
 
 function load(src: string): Promise<void> {

@@ -13,7 +13,7 @@ import { clearRenderCache, newLayer, newPage, renderPage } from './deps';
 import { pop as popIn, sendButton, shake, toast } from '../ui/motion';
 import { openArrange } from './arrange';
 import { ask, esc, h, ic, sheet } from './dom';
-import { addImage, manualCtx, onImageReady, prepareImages } from './images';
+import { addedIn, addImage, forgetImages, manualCtx, onImageReady, prepareImages } from './images';
 import { makeLayers } from './layers';
 import { carryShots, copyPage, fitText, freshIds, isLight, mapLayers, moveBy } from './ops';
 import { makePanel } from './panel';
@@ -59,6 +59,7 @@ const SIDE_KEY = 'aligne-manual-ui-v1';
 const NARROW = '(max-width: 820px)';
 
 export function openManual(opts: ManualOptions): void {
+  forgetImages();
   const ctx = manualCtx(opts.ctx);
   const first = startDoc(opts.start);
   const ed = new Ed(first.doc, ctx, opts.shots ?? []);
@@ -262,7 +263,6 @@ export function openManual(opts: ManualOptions): void {
     for (const f of fs) {
       try {
         const i = await addImage(f);
-        if (!i.saved) toast('この端末に保存できませんでした。画面を閉じると、この画像は消えます');
         if (forPage) ed.edit((p) => ({ ...p, bgImage: { src: i.src, fit: 'cover' } }));
         else if (replace)
           ed.edit((p) => mapLayers(p, new Set([replace]), (l) => {
@@ -395,7 +395,7 @@ export function openManual(opts: ManualOptions): void {
     };
     list();
     const save = s.el.querySelector<HTMLButtonElement>('[data-save]')!;
-    save.onclick = () => {
+    save.onclick = async () => {
       const i = s.el.querySelector<HTMLInputElement>('.mn-save input')!;
       const name = i.value.trim();
       if (!name) {
@@ -403,8 +403,10 @@ export function openManual(opts: ManualOptions): void {
         i.focus();
         return toast('テンプレートの名前を入れてください');
       }
+      const n = addedIn(ed.doc).length;
+      if (n && !(await ask(el, { title: '足した画像も端末に残ります', text: `「画像」から足した ${n} 枚が、テンプレートと一緒にこの端末に残ります。患者さんの写真が入っているときは、やめて、その画像を外してから保存してください。`, ok: '保存する' }))) return;
       void sendButton(save, async () => {
-        if (!saveTemplate(name, ed.doc)) throw new Error('full');
+        if (!(await saveTemplate(name, ed.doc))) throw new Error('full');
         list();
       }).catch(() => toast('保存できませんでした。使わないテンプレートを削除してから、もう一度お試しください', { error: true, ms: 5000 }));
     };

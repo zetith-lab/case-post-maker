@@ -17,6 +17,7 @@ import * as F from './finish';
 import * as MS from './master';
 import * as RS from './resume';
 import { drop, inTurn, loadFull, want as fetchAhead } from './prefetch';
+import { pruneImages } from './manual/image-store';
 import * as PF from './profile';
 import * as AS from './assistant';
 import { backBtn as backBtnUi } from './ui/back';
@@ -122,7 +123,22 @@ const prompt: PromptInput = {
   comment: '',
   english: false,
 };
+/** 依頼文の内容がどの患者のものか（患者フォルダの場所）。患者を選ばずに書いたときは null */
+let promptOf: string | null = null;
+/** 前の患者の作業（比較写真・経過シート）を空にする。依頼文も、同じ患者（to）のものでなければ空にする */
+function clearWork(to: string | null) {
+  pairs = [];
+  singles = [];
+  sheet = null;
+  sheetSel = 0;
+  afterIdx = -1;
+  finIdx = 0;
+  if (promptOf !== to) Object.assign(prompt, { procedures: '', sex: '女性', scope: '部分モニター', revision: false, concern: '', comment: '' } satisfies Partial<PromptInput>);
+  promptOf = to;
+}
 let screen = 'top';
+// 以前の版でこの端末に残った、テンプレートで使っていない画像を消す
+void pruneImages();
 
 const modelsReady = loadModels(BASE)
   .then(() => {
@@ -327,8 +343,9 @@ function queueSave() {
 }
 function saveNow() {
   clearTimeout(saveTimer);
-  if (!patient || !roundSessions.length || !WORK_SCREENS.has(screen)) return;
-  if (screen !== 'edit' && screen !== 'export') workScreen = screen;
+  // 依頼文の画面でも残す（書いた悩み・ひとことが、別の患者を開いても消えないように）。再開する画面は変えない
+  if (!patient || !roundSessions.length || !(WORK_SCREENS.has(screen) || screen === 'prompt')) return;
+  if (screen !== 'edit' && screen !== 'export' && screen !== 'prompt') workScreen = screen;
   const ref = (sh: Shot): RS.ShotRef => ({ round: rounds.findIndex((r) => r.shots.includes(sh)), name: sh.name });
   const side = (x: Side): RS.SideRec => ({ shot: ref(x.shot), adj: x.adj, blurs: x.blurs });
   RS.saveWork(
@@ -465,9 +482,7 @@ AS.init({
     patient = null;
     roundSessions = [];
     rounds = [];
-    pairs = [];
-    singles = [];
-    sheet = null;
+    clearWork(null);
   },
   go: {
     top: () => showTop(),
@@ -518,7 +533,11 @@ const createdDate = (ymd: string) => {
   return `${y === new Date().getFullYear() ? '' : `${y}/`}${m}/${d}`;
 };
 /** resume：TOP の「続きから」。前回の撮影回がそろっていれば、そのまま読み込む */
+let visit = 0;
 async function showPatient(p: dbx.Patient, resume = false) {
+  // 一覧を待っている間に別の患者を開いたら、あとから届いた前の患者の一覧は使わない
+  const mine = ++visit;
+  const left = () => mine !== visit || screen !== 'patient';
   setScreen('patient');
   // フォルダの院・医師から、院・医師の設定を選び直す
   PF.pickFor(p.clinic, p.doctor);
@@ -535,10 +554,10 @@ async function showPatient(p: dbx.Patient, resume = false) {
   try {
     list = await dbx.sessions(p);
   } catch (e) {
-    $('#st').replaceWith(h(alertBox(String((e as Error).message ?? e))));
+    if (!left()) $('#st').replaceWith(h(alertBox(String((e as Error).message ?? e))));
     return;
   }
-  if (screen !== 'patient') return;
+  if (left()) return;
   if (!list.length) {
     $('#st').textContent = '写真がありません。';
     return;
@@ -660,6 +679,7 @@ async function loadRounds(p: dbx.Patient, sel: dbx.Session[], resume?: RS.Work) 
   ov.remove();
   rounds = next;
   patient = p;
+  clearWork(p.path);
   made = [];
   makeSel = null;
   prompt.procedures = p.procedures;
@@ -687,6 +707,7 @@ function showLocal() {
   if (patient || rounds.length !== 2 || rounds[0].name !== 'Before' || rounds[1].name !== progress) {
     if (!localBusy && (patient || rounds.length !== 2)) {
       patient = null;
+      clearWork(null);
       roundSessions = [];
       made = [];
       makeSel = null;
