@@ -487,6 +487,8 @@ export interface Base {
   blurSize: number;
   colorMatch: number;
   doctor?: DoctorBadge | null;
+  /** 自由に書いた時期ラベル（元の表記 BEFORE・AFTER 6M → 書いた文字）。言葉づかいより優先する */
+  words?: Record<string, string>;
 }
 
 /** 写真を置く範囲（下のロゴ帯と、上の見出し帯の分を除く） */
@@ -595,8 +597,8 @@ export function toOptions(f: FinishSettings, b: Base, afterLabel: string): Optio
     colorMatch: b.colorMatch,
     labels: f.labels,
     labelStyle: label,
-    afterLabel: wordOf(f.labelWord, afterLabel),
-    beforeLabel: wordOf(f.labelWord, 'BEFORE'),
+    afterLabel: b.words?.[afterLabel] ?? wordOf(f.labelWord, afterLabel),
+    beforeLabel: b.words?.BEFORE ?? wordOf(f.labelWord, 'BEFORE'),
     maskStyle: f.mask,
     border: f.border.width ? f.border : null,
   };

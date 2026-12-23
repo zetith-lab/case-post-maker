@@ -734,7 +734,12 @@ export function renderSide(
 
   if (opt.labels && label) {
     const st = { ...DEFAULT_LABEL, ...opt.labelStyle };
-    const fs = Math.max(8, Math.round(Math.min(CW, CH) * (layout === 'lr' ? 0.07 : 0.075) * st.scale));
+    let fs = Math.max(8, Math.round(Math.min(CW, CH) * (layout === 'lr' ? 0.07 : 0.075) * st.scale));
+    // 自由に書いた長い文字が写真からはみ出すときだけ、収まる大きさまで縮める
+    const pill = st.shape === 'pill';
+    c.font = `${pill ? Math.round(fs * 0.72) : fs}px ${st.font}`;
+    const need = c.measureText(label).width + fs * (pill ? 1.2 + 0.72 * 1.6 : 1.2);
+    if (need > CW) fs = Math.max(8, Math.floor((fs * CW) / need));
     c.font = `${fs}px ${st.font}`;
     c.fillStyle = st.color;
     c.shadowColor = 'rgba(0,0,0,.6)';

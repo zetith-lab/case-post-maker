@@ -57,6 +57,8 @@ export interface Work {
   singles: { side: SideRec; angle: Angle; round: number }[];
   sheet: { angle: Angle; picks: { round: number; side: SideRec }[]; cols: number; rows: number; showLabels: boolean; labels: string[] } | null;
   sheetSel: number;
+  /** 自由に書いた時期ラベル（元の表記 → 書いた文字）。古い保存データにはない */
+  ownWords?: Record<string, string>;
 }
 
 function all(): Record<string, Work> {

@@ -125,6 +125,10 @@ const prompt: PromptInput = {
 };
 /** 依頼文の内容がどの患者のものか（患者フォルダの場所）。患者を選ばずに書いたときは null */
 let promptOf: string | null = null;
+/** 自由に書いた時期ラベル（元の表記 BEFORE・AFTER 6M → 書いた文字）。この患者の作業にだけ残し、テンプレートには入れない */
+let ownWords: Record<string, string> = {};
+/** 写真に入れる時期ラベル。自由に書いた文字があればそれ、なければ選んだ言葉づかい */
+const wordFor = (label: string) => ownWords[label] ?? F.wordOf(fin.labelWord, label);
 /** 前の患者の作業（比較写真・経過シート）を空にする。依頼文も、同じ患者（to）のものでなければ空にする */
 function clearWork(to: string | null) {
   pairs = [];
@@ -133,6 +137,7 @@ function clearWork(to: string | null) {
   sheetSel = 0;
   afterIdx = -1;
   finIdx = 0;
+  ownWords = {};
   if (promptOf !== to) Object.assign(prompt, { procedures: '', sex: '女性', scope: '部分モニター', revision: false, concern: '', comment: '' } satisfies Partial<PromptInput>);
   promptOf = to;
 }
@@ -197,6 +202,7 @@ const base = (): F.Base => {
     blurSize: settings.blurSize,
     colorMatch: settings.colorMatch,
     doctor: d ? { img: docImg, name: d.name, title: d.title } : null,
+    words: ownWords,
   };
 };
 /** 院の設定（表記の言葉・形・ロゴの位置）を仕上げに当てる */
@@ -377,6 +383,7 @@ function saveNow() {
       singles: singles.map((x) => ({ side: side(x.side), angle: x.angle, round: x.round })),
       sheet: sheet ? { ...sheet, picks: sheet.picks.map((x) => ({ round: x.round, side: side(x.side) })) } : null,
       sheetSel,
+      ownWords,
     },
     loadRecent().map((r) => r.p.path),
   );
@@ -408,6 +415,7 @@ function applyWork(w: RS.Work): number {
   makeSel = purpose;
   partSel = w.partSel ?? partSel;
   stackMode = w.stackMode ?? stackMode;
+  ownWords = { ...w.ownWords };
   pairs = w.pairs.flatMap((x) => {
     const b = side(x.before), a = side(x.after);
     if (!b || !a) return [];
@@ -1624,8 +1632,8 @@ function editItem(item: F.Item, back: () => void, part = 0) {
   if (item.kind === 'multi') return;
   setScreen('edit');
   const k = F.cellsOf(item, fin, part);
-  const before = F.wordOf(fin.labelWord, 'BEFORE');
-  const aw = (l: string) => F.wordOf(fin.labelWord, l);
+  const before = wordFor('BEFORE');
+  const aw = wordFor;
   let cells: Side[], labels: string[], title: string, angle: Angle, ppart: Part | null | undefined;
   let save: (cells: Side[]) => void;
   if (item.kind === 'pair' || item.kind === 'singles') {
@@ -1672,7 +1680,7 @@ function editItem(item: F.Item, back: () => void, part = 0) {
     };
   } else {
     cells = item.cells;
-    labels = item.showLabels ? item.labels.map(aw) : item.cells.map(() => '');
+    labels = item.showLabels ? item.labels.map((l) => F.wordOf(fin.labelWord, l)) : item.cells.map(() => '');
     title = `経過シート ${item.cols}×${item.rows}`;
     angle = item.angle;
     save = (c) => c.forEach((x, i) => sheet && sheet.picks[i] && (sheet.picks[i].side = x));
@@ -1788,7 +1796,22 @@ async function showFinish() {
   const posL: [LabelPos, string][] = [['auto', '自動'], ['top-left', '左上'], ['top-right', '右上'], ['bottom-left', '左下'], ['bottom-right', '右下']];
   const nowAfter = rounds[afterIdx]?.label || 'AFTER';
   const labelOpen = labelMore;
+  // 自由に書ける文字の欄。いま見ている画像に入る時期の分だけ出す（経過シートは前の画面でマスごとに書く）
+  const cur = list[finIdx];
+  const wordKeys: [string, string][] =
+    cur.kind === 'single'
+      ? [[cur.label, 'この写真の文字']]
+      : cur.kind === 'pair' || cur.kind === 'singles' || cur.kind === 'reel'
+        ? [['BEFORE', '術前の文字'], [cur.afterLabel, '術後の文字']]
+        : cur.kind === 'stack'
+          ? [['BEFORE', '術前の文字'], [cur.rows[0].afterLabel, '術後の文字']]
+          : [];
+  const wordInputs = wordKeys.length
+    ? `<div class="two">${wordKeys.map(([k, t]) => `<label class="fld"><span>${t}</span><input data-own="${esc(k)}" value="${esc(wordFor(k))}" ${fin.labels ? '' : 'disabled'}></label>`).join('')}</div>
+    <p class="note">自由に書けます。同じ時期の写真すべてに入り、空にすると元の言葉に戻ります。</p>`
+    : cur.kind === 'sheet' ? '<p class="note">文字は、前の画面でマスごとに自由に書けます。</p>' : '';
   const labelPanel = `<div class="rowx"><span>写真に入れる</span>${toggle('labOn', fin.labels)}</div>
+    ${wordInputs}
     <label class="slrow">${icon('text', 16)}<span>大きさ</span><input type="range" id="labSize" min="0.5" max="2" step="0.05" value="${fin.label.scale}"><small>${Math.round(fin.label.scale * 100)}%</small></label>
     ${F.viewWindow(fin) ? `<div class="sublab">下の高さ（投稿の帯に合わせる）</div><div class="chips"><button class="chip ${fin.label.edge !== 'photo' ? 'on' : ''}" data-ledge="band">帯の上</button><button class="chip ${fin.label.edge === 'photo' ? 'on' : ''}" data-ledge="photo">写真の下端</button></div>` : ''}
     <details class="more" id="labMore"${labelOpen ? ' open' : ''}><summary>言葉・形・色・位置・書体</summary><div class="morein">
@@ -1957,7 +1980,18 @@ async function showFinish() {
   const each = (sel: string, f: (b: HTMLButtonElement) => void) => $$<HTMLButtonElement>(sel).forEach((b) => (b.onclick = () => (f(b), update())));
   on('#labOn', () => ((fin.labels = !fin.labels), update()));
   on('#allTools', () => ((allTools = !allTools), update()));
-  each('[data-lw]', (b) => (fin.labelWord = b.dataset.lw as F.LabelWord));
+  // 言葉の組を選び直したら、自由に書いた文字はやめて、選んだ言葉にする
+  each('[data-lw]', (b) => ((fin.labelWord = b.dataset.lw as F.LabelWord), (ownWords = {})));
+  $$<HTMLInputElement>('[data-own]').forEach((el) => {
+    const k = el.dataset.own!;
+    const set = () => {
+      const v = el.value.trim();
+      if (v && v !== F.wordOf(fin.labelWord, k)) ownWords[k] = v;
+      else delete ownWords[k];
+    };
+    el.oninput = () => (set(), drawPv());
+    el.onchange = () => (set(), update());
+  });
   each('[data-lshape]', (b) => (fin.label.shape = b.dataset.lshape as 'text' | 'pill'));
   // 背景・目隠し
   const bgLv = document.querySelector<HTMLInputElement>('#bgLv');
@@ -2319,7 +2353,7 @@ async function addToStock() {
       for (const it of list) {
         const al = it.kind === 'pair' ? it.afterLabel : it.kind === 'stack' ? it.rows[0].afterLabel : '';
         const img = F.renderStock(it, fin, base(), 1080);
-        const e: F.StockEntry = { id: F.newId(), img, caption: [names, F.wordOf(fin.labelWord, al)].filter(Boolean).join('　') };
+        const e: F.StockEntry = { id: F.newId(), img, caption: [names, al && wordFor(al)].filter(Boolean).join('　') };
         stock.push(e);
         if (stockSel.length < 4) stockSel.push(e.id);
         await tick();
