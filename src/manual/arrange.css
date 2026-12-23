@@ -1,0 +1,36 @@
+/* 「並べて配置」と「写真を選ぶ」。色と基本の部品は manual.css のものを使う */
+
+/* 並べて配置 */
+.mn-arr { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 16px; align-items: start; }
+.mn-arr-v { display: grid; justify-items: center; gap: 8px; }
+.mn-arr-v small { text-align: center; line-height: 1.6; }
+.mn-arr-pg { position: relative; background: #fff; }
+.mn-arr-pg i { position: absolute; background: #b9bdc6; overflow: hidden; display: grid; place-items: center; color: #41454d; font: 600 12px/1 sans-serif; }
+.mn-arr-pg i.none { background: none; box-shadow: inset 0 0 0 1px #8b909a; }
+.mn-arr-pg canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mn-arr-c { display: grid; gap: 16px; min-width: 0; }
+.mn-arr-c > div { display: grid; gap: 8px; min-width: 0; }
+.mn-arr-c > div > b { font-size: 13px; font-weight: 600; color: var(--m-mu); }
+.mn .mn-arr-c .mn-chip, .mn .mn-arr-t button, .mn .mn-arr-c .mn-seg button { min-height: 44px; }
+.mn-arr-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.mn-arr-2 > div { display: grid; gap: 8px; min-width: 0; }
+.mn-arr-2 b { font-size: 13px; font-weight: 600; color: var(--m-mu); }
+.mn .mn-arr-go { position: sticky; bottom: 0; z-index: 1; }
+.mn .mn-arr-go:disabled { opacity: 1; background: var(--m-sf2); color: var(--m-mu); }
+
+/* 写真を選ぶ（期間ごと） */
+.mn-rds { display: grid; }
+.mn-rd { border-top: 1px solid var(--m-sf2); }
+.mn .mn-rd-h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; text-align: left; font-size: 15px; }
+.mn-rd-h b { font-weight: 600; }
+.mn-rd-h em { font-style: normal; font-size: 12px; color: var(--m-ac); }
+.mn-rd-h svg { margin-left: auto; color: var(--m-mu); transition: transform var(--m-mid) var(--m-ease); }
+.mn-rd-h[aria-expanded="true"] svg { transform: rotate(90deg); }
+.mn-rd-b { padding-bottom: 16px; }
+.mn .mn-angs .mn-chip { min-height: 44px; }
+.mn-skip { position: sticky; bottom: 0; display: grid; background: var(--m-sf); padding-top: 8px; }
+
+@media (max-width: 560px) {
+  .mn-arr { grid-template-columns: minmax(0, 1fr); }
+  .mn .mn-arr-t button, .mn .mn-arr-c .mn-seg button { font-size: 12px; }
+}

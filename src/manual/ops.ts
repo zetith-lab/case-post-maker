@@ -182,7 +182,7 @@ export function followSize(old: Doc, now: Doc, ids: Set<string>): Doc {
 }
 export const docToneUsed = (d: Doc) => d.pages.some((p) => p.layers.some(toneUsed));
 
-/** テンプレートにするときに外すもの: 写真・患者のフォルダ・明るさと色味 */
+/** テンプレートにするときに外すもの: 写真・患者のフォルダ・明るさと色味・目元ぼかしの位置（元の写真の番号を含む） */
 export function stripDoc(d: Doc): Doc {
   const { patientPath: _p, toneWarned: _t, ...rest } = structuredClone(d);
   return {
@@ -190,7 +190,7 @@ export function stripDoc(d: Doc): Doc {
     pages: rest.pages.map((p) => ({
       ...p,
       layers: p.layers.map((l) =>
-        l.kind === 'photo' ? { ...l, shotId: null, adjust: { zoom: 1, dx: 0, dy: 0, rot: 0 }, tone: { ...NO_TONE } } : l,
+        l.kind === 'photo' ? { ...l, shotId: null, adjust: { zoom: 1, dx: 0, dy: 0, rot: 0 }, tone: { ...NO_TONE }, blurs: undefined } : l,
       ),
     })),
   };

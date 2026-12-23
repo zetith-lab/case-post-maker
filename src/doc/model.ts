@@ -4,7 +4,7 @@
  * どの関数も引数の Doc を書き換えず、変えたところだけ新しくした Doc を返す（③ の取り消しは前の Doc を取っておくだけでよい）。
  * 変わるところがなければ、渡された Doc をそのまま返す（=== で「変化なし」が分かる）。
  */
-import type { Ellipse } from '../detect';
+import type { Analysis, Ellipse } from '../detect';
 import { ANGLES } from '../classify';
 import { FONTS } from '../finish';
 import {
@@ -20,6 +20,7 @@ import {
   type Page,
   type PhotoLabel,
   type PhotoLayer,
+  type PhotoSource,
   type ShapeLayer,
   type TextLayer,
   type Tone,
@@ -364,6 +365,16 @@ function toBlurs(x: unknown): Pick<PhotoLayer, 'blurs'> {
   return o.eyes.every(ok) ? { blurs: { shot: o.shot, eyes: o.eyes.map(({ cx, cy, rx, ry }) => ({ cx, cy, rx, ry })) } } : {};
 }
 
+/** ぼかしの大きさと強さ。大きさは 1 つでも壊れていれば捨てる */
+function toBlurTune(x: Record<string, unknown>): Pick<PhotoLayer, 'blurStrength' | 'blurScale'> {
+  const ok = (e: unknown): e is { w: number; h: number } => isObj(e) && [e.w, e.h].every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0);
+  const sc = x.blurScale;
+  return {
+    ...(typeof x.blurStrength === 'number' && Number.isFinite(x.blurStrength) ? { blurStrength: toNum(x.blurStrength, BLUR_STRENGTH, 1, 10) } : {}),
+    ...(Array.isArray(sc) && sc.length && sc.every(ok) ? { blurScale: sc.map(({ w, h }) => ({ w, h })) } : {}),
+  };
+}
+
 function normalizeLayer(x: unknown, page: Page): Layer | null {
   if (!isObj(x)) return null;
   const kind = x.kind as LayerKind;
@@ -399,6 +410,7 @@ function normalizeLayer(x: unknown, page: Page): Layer | null {
         adjust: { zoom: toNum(a.zoom, 1, 0.05, 50), dx: toNum(a.dx, 0), dy: toNum(a.dy, 0), rot: toNum(a.rot, 0) },
         blurEyes: x.blurEyes === true,
         ...toBlurs(x.blurs),
+        ...toBlurTune(x),
         blackBg: toNum(x.blackBg, 0, 0, 100),
         colorMatch: toNum(x.colorMatch, dl.colorMatch, 0, 1),
         tone: toTone(x.tone),
@@ -476,3 +488,41 @@ export function normalizeDoc(x: unknown): Doc {
   if (o.toneWarned === true) doc.toneWarned = true;
   return doc;
 }
+
+/* ---------- 目元ぼかし ---------- */
+
+/** 目元ぼかしの強さの初めの値（① の初期値と同じ） */
+export const BLUR_STRENGTH = 6;
+/** 1 つの目のぼかし。w・h = 自動の大きさに対する倍率、dx・dy = 自動の位置からのずれ（自動の横の半径を 1 とする） */
+export interface EyeTune { w: number; h: number; dx: number; dy: number }
+type EyeBase = Pick<Analysis, 'w' | 'h' | 'eyes' | 'faceW' | 'cx'>;
+/** 解析のない写真は、目が見つからない写真として扱う */
+export const eyeBase = (s: PhotoSource): EyeBase => s.analysis ?? { w: s.photo.width, h: s.photo.height, eyes: [], faceW: 0, cx: s.photo.width / 2 };
+
+/** 倍率 1・ずれ 0 のときの楕円。目が見つからない写真では、顔のありそうな所（手で置くときの目安） */
+export function eyeRef(a: EyeBase, i: number): Ellipse {
+  const e = a.eyes[i];
+  if (e) return e;
+  const fw = a.faceW || a.w * 0.5;
+  return { cx: a.cx + (i ? 1 : -1) * fw * 0.22, cy: a.h * 0.42, rx: fw * 0.16, ry: fw * 0.096 };
+}
+/** 実際にぼかす楕円（写真の座標）。手で直したものがあればそれ、無ければ自動の位置に大きさの倍率だけかける */
+export function blurEllipses(l: Pick<PhotoLayer, 'shotId' | 'blurs' | 'blurScale'>, a: EyeBase): Ellipse[] {
+  if (l.blurs && l.blurs.shot === l.shotId) return l.blurs.eyes;
+  const sc = l.blurScale;
+  if (!sc?.length) return a.eyes;
+  return a.eyes.map((e, i) => ({ ...e, rx: e.rx * (sc[i] ?? sc[0]).w, ry: e.ry * (sc[i] ?? sc[0]).h }));
+}
+export const eyeTunes = (l: PhotoLayer, a: EyeBase): EyeTune[] =>
+  blurEllipses(l, a).map((e, i) => {
+    const r = eyeRef(a, i);
+    return { w: e.rx / r.rx, h: e.ry / r.ry, dx: (e.cx - r.cx) / r.rx, dy: (e.cy - r.cy) / r.rx };
+  });
+/** 直した値を写真欄に入れる */
+export const setEyeTunes = (l: PhotoLayer, a: EyeBase, t: EyeTune[]): PhotoLayer => ({
+  ...l,
+  blurScale: t.length ? t.map(({ w, h }) => ({ w, h })) : l.blurScale,
+  blurs: l.shotId && t.length
+    ? { shot: l.shotId, eyes: t.map((x, i) => { const r = eyeRef(a, i); return { cx: r.cx + x.dx * r.rx, cy: r.cy + x.dy * r.rx, rx: r.rx * x.w, ry: r.ry * x.h }; }) }
+    : undefined,
+});

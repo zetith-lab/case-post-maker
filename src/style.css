@@ -655,7 +655,7 @@ body:has(.fintabs) .foot { background: var(--bg); padding-top: 10px; }
 .more > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; cursor: pointer; list-style: none; color: var(--fg); font-size: 14px; background: var(--sf2); border-radius: 10px; }
 .more > summary::-webkit-details-marker { display: none; }
 .more > summary::before { content: '＋'; color: var(--ac); font-weight: 700; }
-.more > summary::after { content: '開く'; margin-left: auto; color: var(--mu); font-size: 12.5px; }
+.more > summary::after { content: '開く'; margin-left: auto; color: var(--mu); font-size: 12.5px; white-space: nowrap; flex: none; }
 .more[open] > summary::before { content: '－'; }
 .more[open] > summary::after { content: '閉じる'; }
 .more[open] > summary { margin-bottom: 10px; }

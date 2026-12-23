@@ -87,6 +87,13 @@ export interface PhotoLayer extends LayerBase {
    * shot はどの写真の上で動かしたか。写真が入れ替わっていたら使わない（別の写真の位置でぼかして、目が出てしまわないように）
    */
   blurs?: { shot: string; eyes: Ellipse[] };
+  /** 目元ぼかしの強さ 1〜10（ふちのなめらかさ）。無ければ 6 */
+  blurStrength?: number;
+  /**
+   * 目ごとのぼかしの大きさ（自動の大きさに対する横・縦の倍率）。無ければ 1。
+   * 今の写真に合う blurs があればそちらが優先で、これは写真を入れ替えたあとも大きさを引き継ぐために使う
+   */
+  blurScale?: { w: number; h: number }[];
   /** 背景を黒くする強さ 0〜100（0 = そのまま） */
   blackBg: number;
   /** 術前・術後の色をそろえる強さ 0〜1 */
