@@ -138,8 +138,14 @@ export const roundShort = (r: Round) => roundWord(r.label);
 
 /* ---------- 写真 ---------- */
 let sample: { before: Shot[]; after: Shot[] } | null = null;
-/** 見本に使う患者（院の Dropbox から、ログイン中だけ読む。端末にも外にも保存しない） */
-const SAMPLE_KARTE = '99001';
+/**
+ * 見本に使う患者のカルテ番号は、院の Dropbox の _Aligne/見本.json（{"karte":"番号"}）から読む。
+ * このコードは公開されているので、番号は書かない。ファイルがなければ、描いた顔の見本のまま
+ */
+const sampleKarte = async () => {
+  const v = (await dbx.readAligneJson('見本.json')) as { karte?: unknown } | null;
+  return typeof v?.karte === 'string' || typeof v?.karte === 'number' ? String(v.karte).trim() : '';
+};
 let real: { before: Shot[]; after: Shot[]; label: string } | null = null;
 let realLoading = false;
 /** 見本の術後の表記（AFTER 6M など） */
@@ -152,7 +158,9 @@ export async function loadSample(onReady: () => void) {
   realLoading = true;
   try {
     // どの院を選んでいても同じ見本が出るように、院の症例写真フォルダに限らず探す
-    const p = await dbx.findPatientAnywhere(SAMPLE_KARTE);
+    const karte = await sampleKarte();
+    if (!karte) return;
+    const p = await dbx.findPatientAnywhere(karte);
     if (!p) return;
     const ss = await dbx.sessions(p);
     const b = ss.find(dbx.isBefore);
