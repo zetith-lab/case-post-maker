@@ -14,7 +14,7 @@ import { giveFiles, shotsOf, withFull } from './files';
 import { thumbOf } from './parts';
 import { forgetMade } from './patient';
 import { askSave } from './save-choice';
-import { allPhotos, ctx, host, roundShort, S, shotOf } from './state';
+import { allPhotos, ctx, host, roundShort, S } from './state';
 
 type Start =
   | { from: 'blank'; w?: number; h?: number; name?: string }
@@ -30,6 +30,7 @@ interface Manual {
     onExit(doc: Doc): void;
     onExport(doc: Doc, o?: { dropbox: boolean }): Promise<void>;
     canSaveToDropbox?(doc: Doc): boolean;
+    onChange?(doc: Doc): void;
   }): void;
   manualCtx(ctx: RenderCtx): RenderCtx;
   prepareImages(doc: Doc): Promise<unknown>;
@@ -51,27 +52,6 @@ function saveTarget(doc: Doc): { p: NonNullable<typeof S.patient>; rounds: strin
   return { p, rounds: (after.length ? after : rs).map((r) => r.name), what: doc.name || 'カスタム', date: new Date() };
 }
 
-/**
- * 描いた写真を覚えて、元サイズを裏で取っておく。
- * 編集画面からは「今の作品」が届かないので、最近描いた順に AHEAD 枚まで（外した写真も、あふれるまでは残る）
- */
-const AHEAD = 12;
-function watched(c: RenderCtx, first: string[]): RenderCtx {
-  let seen = first.slice(0, AHEAD);
-  const tell = () => want(shotsOf(seen));
-  if (seen.length) tell();
-  return {
-    ...c,
-    photo(id) {
-      if (host.screen() === 'manual' && !seen.includes(id) && shotOf(id)?.fetchFull) {
-        seen = [id, ...seen].slice(0, AHEAD);
-        tell();
-      }
-      return c.photo(id);
-    },
-  };
-}
-
 /** back は、手動の画面を閉じたときに戻る先 */
 export async function startManual(start: Start, back: () => void) {
   if (!found) return toast('カスタムの編集画面は、まだこの版に入っていません');
@@ -87,9 +67,11 @@ export async function startManual(start: Start, back: () => void) {
   m.openManual({
     root: host.app,
     start,
-    ctx: watched(ctx, start.from === 'doc' ? allPhotos(start.doc).flatMap((l) => l.shotId ?? []) : []),
+    ctx,
     shots: S.rounds.flatMap((r) => r.shots.filter((s) => !s.skip).map((s) => ({ id: s.id, label: `${roundShort(r)}・${ANGLE_LABEL[s.angle]}`, round: roundShort(r), angle: ANGLE_LABEL[s.angle], thumb: thumbOf(s, 180, 240) }))),
     onExit: () => back(), // 手動で直した作品は ② には戻さない（② の画面は自分の型の形だけを扱う）
+    // 今の作品に使っている写真の元サイズを、裏で取っておく（外した写真は手放す）
+    onChange: (doc) => want(shotsOf(allPhotos(doc).map((l) => l.shotId))),
     // canSaveToDropbox は渡さない（manual 側の小さなチェックは出さず、書き出しのあとにここで毎回聞く）
     async onExport(doc) {
       await m.prepareImages(doc);

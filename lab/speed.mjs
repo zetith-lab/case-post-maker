@@ -1,8 +1,8 @@
 /**
  * 読み込み・書き出しにかかる秒数を測る（にせの Dropbox・描いた顔。外への通信は止める）。
  *   npx vite --config lab/vite.config.ts --port 5194 --strictPort   … 先に動かしておく
- *   PORT=5194 node lab/speed.mjs a          … ② の秒数（b は ①。変更前の版でも動く。ほかと同時に動かさない）
- *   PORT=5194 node lab/speed.mjs free       … 手放す・入れ替え（fail は失敗、read は 429・一部失敗・途中でやめる。並べて動かしてよい）
+ *   PORT=5194 node lab/speed.mjs a          … ② の秒数（b は ①、c は ③。変更前の版でも動く。ほかと同時に動かさない）
+ *   PORT=5194 node lab/speed.mjs free       … 手放す・入れ替え（fail は失敗、read は 429・一部失敗・途中でやめる、manual は ③。並べて動かしてよい）
  */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const port = process.env.PORT ?? 5194, part = process.argv[2] ?? 'a';
-const dbg = 9400 + (port % 100) * 10 + ['a', 'b', 'free', 'fail', 'read'].indexOf(part);
+const dbg = 9400 + (port % 100) * 10 + ['a', 'b', 'free', 'fail', 'read', 'c', 'manual'].indexOf(part);
 const profile = mkdtempSync(join(tmpdir(), 'lab-speed-'));
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
   '--headless=new', `--remote-debugging-port=${dbg}`, `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking',
@@ -25,11 +25,11 @@ async function page(part) {
   const St = await import('/src/assistant/state.ts'), D = await import('/src/dropbox.ts');
   const Ph = await import('/src/assistant/photos.ts'), Ex = await import('/src/assistant/export.ts');
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const until = async (f, ms = 120000) => {
+  const until = async (f, ms = 30000) => {
     for (const t = performance.now(); ; await sleep(10)) {
       const v = f();
       if (v) return v;
-      if (performance.now() - t > ms) throw new Error(`時間切れ ${f} ${St.host.screen()} ${document.body.innerText.slice(0, 300)}`);
+      if (performance.now() - t > ms) throw new Error(`時間切れ ${f} ${St.host.screen()} ${document.body.innerText.slice(0, 300)} ${JSON.stringify(window.__out ?? {})}`);
     }
   };
   const $ = (q) => document.querySelector(q);
@@ -49,6 +49,7 @@ async function page(part) {
   const P = (await D.suggestPatients('99001'))[0], ss = await D.sessions(P);
   const sel = [ss.find(D.isBefore), ss.at(-1)];
   const out = { 条件: { ...F.opt, 枚数: sel.map((s) => s.files.length) } };
+  window.__out = out;
   const load2 = () => St.loadSessions(P, sel, () => {});
   const names = () => St.S.rounds.map((r) => r.shots.map((s) => s.name).join()).join('/');
   const fresh = () => (F.got.length = 0);
@@ -65,20 +66,44 @@ async function page(part) {
     const no = await until(() => byText('保存しない'), 5000);
     return timed(async () => (no.click(), await until(() => /ダウンロードしました|書き出せませんでした/.test(document.body.innerText))));
   };
-  if (part === 'a' || part === 'b') await load2(); // 1 回目は解析の準備が入るので捨てる
+  if ('abc'.includes(part)) await load2(); // 1 回目は解析の準備が入るので捨てる
   // ②
   if (part === 'a') {
   out['②読み込み'] = await timed(load2);
   out.順番 = names() === sel.map((s) => s.files.map((e) => e.name).join()).join('/');
   await go(0);
   out['②書き出し_すぐ押す'] = await run2();
-  out['②使う写真'] = new Set(F.got.map((g) => g.path)).size;
+  out['②使う写真'] = new Set(F.got.map((g) => g.path).filter((p) => !p.includes('_Aligne'))).size;
   out['②二重'] = dup();
+  out.型 = [St.S.type.name, St.store.list().length, [...new Set(F.got.map((g) => g.path.split('/').slice(-2).join('/')))].join()];
   await load2();
   await go(10000);
   out['②書き出し_10秒調整してから'] = await run2();
   out['②二重_10秒'] = dup();
   return out;
+  }
+  // ③：② で組んだ作品を開いて、書き出す。押してから「Dropbox にも保存しますか？」が出る（画像ができた）まで
+  const Br = await import('/src/assistant/manual-bridge.ts');
+  const open3 = async (dwell) => {
+    St.start(St.store.list().at(-1));
+    fresh();
+    await Br.startManual({ from: 'doc', doc: St.S.doc }, () => St.host.go.top());
+    await until(() => $('.mn [data-do="export"]'));
+    await sleep(dwell);
+  };
+  const run3 = () => timed(async () => ($('.mn [data-do="export"]').click(), await until(() => $('[data-no]'))));
+  if (part === 'c') {
+    await open3(0);
+    out['③書き出し_すぐ押す'] = await run3();
+    out['③使う写真'] = new Set(F.got.map((g) => g.path).filter((p) => !p.includes('_Aligne'))).size;
+    out['③二重'] = dup();
+    $('[data-no]').click();
+    await sleep(1500);
+    await load2();
+    await open3(10000);
+    out['③書き出し_10秒調整してから'] = await run3();
+    out['③二重_10秒'] = dup();
+    return out;
   }
   // ①
   const load1 = async () => {
@@ -101,7 +126,7 @@ async function page(part) {
   fresh();
   await toFinish(0);
   out['①書き出し_すぐ押す'] = await run1();
-  out['①使う写真'] = new Set(F.got.map((g) => g.path)).size;
+  out['①使う写真'] = new Set(F.got.map((g) => g.path).filter((p) => !p.includes('_Aligne'))).size;
   out['①二重'] = dup();
   await load1();
   fresh();
@@ -117,6 +142,8 @@ async function page(part) {
   await load2();
   await go(0);
   await run2();
+  c.型 = [St.S.type.name, St.store.list().map((t) => t.name).join()];
+  c.書き出しで取ったもの = [...new Set(F.got.map((g) => g.path.split('/').slice(-2).join('/')))];
   c.書き出し後に持っている = Pf.held();
   St.host.go.top();
   c.TOPに戻ると手放す = Pf.held();
@@ -143,6 +170,37 @@ async function page(part) {
   Ph.openPhotos();
   await sleep(2500);
   c.入れ替え = { 前: h0, 後: Pf.held().files, 取った: F.got.length - n0 };
+  }
+  if (part === 'manual') {
+    await load2();
+    await open3(6000);
+    c.開いて6秒 = Pf.held();
+    const key = (key, o = {}) => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...o }));
+    const n = F.got.length;
+    $('.mn-ll [data-id] [data-pick]').click();
+    await sleep(100);
+    key('Delete');
+    await sleep(600);
+    c.写真を1枚消す = { ...Pf.held(), 新しく取った: F.got.length - n };
+    $('[data-do="undo"]').click();
+    await sleep(3500);
+    c.取り消すと取り直す = { ...Pf.held(), 新しく取った: F.got.length - n };
+    const before = F.files.size;
+    await run3();
+    c.聞いた文 = $('[data-no]').closest('.box').innerText.split('\n')[0];
+    $('[data-no]').click();
+    await sleep(3000);
+    c.保存しない = F.files.size - before;
+    await run3();
+    $('[data-yes]').click();
+    await until(() => /保存しました/.test(document.body.innerText));
+    await sleep(1500);
+    c.保存する = [...F.files.keys()].slice(before);
+    c.書き出し後 = Pf.held();
+    $('.mn [data-do="exit"]').click();
+    await until(() => St.host.screen() === 'top');
+    await sleep(500);
+    c.TOPへ = Pf.held();
   }
   if (part === 'fail') {
   // 裏での取得が全部失敗 → 書き出しで取り直す

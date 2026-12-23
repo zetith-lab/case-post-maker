@@ -47,6 +47,8 @@ export interface ManualOptions {
   onExport(doc: Doc, o?: { dropbox: boolean }): Promise<void>;
   /** 「Dropbox にも保存する」を出すか。患者フォルダが分かる作品（doc.patientPath あり）のときだけ true を返す */
   canSaveToDropbox?(doc: Doc): boolean;
+  /** 作品が変わったとき、今の作品を渡す（開いたときに 1 回、あとは 1 手ごと。続けて変えている間はまとめる） */
+  onChange?(doc: Doc): void;
 }
 
 /** 「並べて配置」のアイコン（3 列 × 2 段） */
@@ -670,6 +672,18 @@ export function openManual(opts: ManualOptions): void {
     $('.mn-title small').textContent = ed.doc.name || `${ed.page.w}×${ed.page.h}`;
     $('.mn-lh small').textContent = String(ed.page.layers.length);
   };
+  if (opts.onChange) {
+    let timer = 0, told = ed.doc;
+    opts.onChange(told);
+    ed.on((c) => {
+      if (c !== 'commit') return;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        // 画面を閉じたあとと、選び直しただけのときは知らせない
+        if (el.isConnected && ed.doc !== told) opts.onChange!((told = ed.doc));
+      }, 300);
+    });
+  }
   ed.on((c) => {
     if (c === 'live') return void ($<HTMLButtonElement>('[data-do="undo"]').disabled = !ed.canUndo);
     bar();
