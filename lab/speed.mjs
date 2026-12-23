@@ -2,7 +2,7 @@
  * 読み込み・書き出しにかかる秒数を測る（にせの Dropbox・描いた顔。外への通信は止める）。
  *   npx vite --config lab/vite.config.ts --port 5194 --strictPort   … 先に動かしておく
  *   PORT=5194 node lab/speed.mjs a          … ② の秒数（b は ①、c は ③。変更前の版でも動く。ほかと同時に動かさない）
- *   PORT=5194 node lab/speed.mjs free       … 手放す・入れ替え（fail は失敗、read は 429・一部失敗・途中でやめる、manual は ③。並べて動かしてよい）
+ *   PORT=5194 node lab/speed.mjs free       … 手放す・入れ替え（fail は失敗、read は 429・一部失敗・途中でやめる、manual は ③、moriya は ①。並べて動かしてよい）
  */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const port = process.env.PORT ?? 5194, part = process.argv[2] ?? 'a';
-const dbg = 9400 + (port % 100) * 10 + ['a', 'b', 'free', 'fail', 'read', 'c', 'manual'].indexOf(part);
+const dbg = 9400 + (port % 100) * 10 + ['a', 'b', 'free', 'fail', 'read', 'c', 'manual', 'moriya'].indexOf(part);
 const profile = mkdtempSync(join(tmpdir(), 'lab-speed-'));
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
   '--headless=new', `--remote-debugging-port=${dbg}`, `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking',
@@ -111,8 +111,6 @@ async function page(part) {
     const b = await until(() => $('#load'));
     return timed(async () => (b.click(), await until(() => St.host.screen() === 'make')));
   };
-  if (part === 'b') {
-  out['①読み込み'] = await load1();
   const toFinish = async (dwell) => {
     byText('投稿の比較ペア').click();
     for (let i = 0; i < 5 && St.host.screen() !== 'finish'; i++) {
@@ -123,6 +121,8 @@ async function page(part) {
     await sleep(dwell);
   };
   const run1 = () => timed(async () => (await until(() => $('#next'))).click() ?? (await until(() => St.host.screen() === 'export')));
+  if (part === 'b') {
+  out['①読み込み'] = await load1();
   fresh();
   await toFinish(0);
   out['①書き出し_すぐ押す'] = await run1();
@@ -201,6 +201,41 @@ async function page(part) {
     await until(() => St.host.screen() === 'top');
     await sleep(500);
     c.TOPへ = Pf.held();
+  }
+  if (part === 'moriya') {
+    const st = () => window.__cp.state().rounds;
+    await load1();
+    c.順番 = st().map((r) => r.shots.map((s) => s.name).join()).join('/') === sel.map((s) => s.files.map((e) => e.name).join()).join('/');
+    // ✕ で取り消す：撮影回の画面に残り、取るのも止まる
+    St.host.go.moriya(P);
+    (await until(() => $('#load'))).click();
+    await until(() => / [3-9] \/ /.test($('#msg')?.textContent ?? ''));
+    $('#xcancel').click();
+    await sleep(3000);
+    const n = F.calls.length;
+    await sleep(2500);
+    c.取り消し = { 画面: St.host.screen(), 覆い: !!$('.overlay'), そのあとの通信: F.calls.length - n };
+    // 途中で 1 枚も読めなくなったら、知らせて撮影回の画面に残る
+    let said = '';
+    window.alert = (t) => (said = t);
+    Object.assign(F.fail, { what: 'read', times: 999, after: 0 });
+    $('#load').click();
+    await until(() => said);
+    F.fail.times = 0;
+    c.読めないとき = [said, St.host.screen(), !!$('.overlay')];
+    await load1();
+    // 裏での取得が失敗しても書き出せる
+    Object.assign(F.fail, { what: 'download', times: 999, after: 0 });
+    fresh();
+    await toFinish(3000);
+    F.fail.times = 0;
+    await run1();
+    c.失敗のあとの書き出し = St.host.screen();
+    c.持っている = Pf.held();
+    St.host.go.moriya({ ...P });
+    await (await until(() => $('#load'))).click();
+    await sleep(100);
+    c.読み直すと手放す = Pf.held();
   }
   if (part === 'fail') {
   // 裏での取得が全部失敗 → 書き出しで取り直す
