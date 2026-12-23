@@ -126,7 +126,7 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
   const orderUi = () => `<p class="mn-sub">重なりの順番</p>
       <div class="mn-order">${act('front', 'front', '一番前へ', '一番前へ')}${act('up', 'up', '1 つ前へ', '1 つ前へ')}${act('back', 'toBack', '一番後ろへ', '一番後ろへ')}${act('down', 'down', '1 つ後ろへ', '1 つ後ろへ')}</div>`;
   const opacityUi = (l: Layer) => slider('透明度', 'opacity', l.opacity, 0, 100, 1, 100, '%');
-  const boxUi = (l: Layer) => `<div class="mn-nums">${num('X', 'x', l.x)}${num('Y', 'y', l.y)}${num('幅', 'w', l.w)}${num('高さ', 'h', l.h)}${num('回転', 'rot', l.rot)}</div>`;
+  const boxUi = (l: Layer) => `<div class="mn-nums">${num('X', 'x', l.x)}${num('Y', 'y', l.y)}${num('幅', 'w', l.w)}${num('高さ', 'h', l.h)}${num(l.kind === 'photo' ? '枠の回転' : '回転', 'rot', l.rot)}</div>`;
   const nameUi = (l: Layer) => `<label class="mn-row"><span>名前</span><input type="text" data-f="name" value="${esc(l.name ?? '')}" placeholder="${esc(layerName({ ...l, name: undefined }))}"></label>`;
   /** 項目の多い種類（写真・文字）は、配置と重なりを 1 つにまとめる */
   const placeAll = (l: Layer) =>
@@ -212,12 +212,12 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     const T = l.tone;
     const missing = l.blurEyes && l.shotId && !ed.tunes(l).length;
     return (
-      sec('photo', 'photos', '写真の位置・大きさ', '入れ替え・動かす・寄り', l.shotId ? list(`${Math.round(l.adjust.zoom * 100)}%`, l.part && PART_LABEL[l.part]) : '写真なし', `
+      sec('photo', 'photos', '写真の位置・大きさ', '入れ替え・動かす・傾き・寄り', l.shotId ? list(`${Math.round(l.adjust.zoom * 100)}%`, l.part && PART_LABEL[l.part]) : '写真なし', `
       ${n === 1 ? `<div class="mn-shot"><span class="mn-th" data-thumb="${esc(l.shotId ?? '')}"></span><div><b>${l.shotId ? esc(shot?.label ?? '写真') : 'まだ写真がありません'}</b>
         <div class="mn-chips">${act('shot', 'swap', '写真を選ぶ', l.shotId ? '入れ替え' : '写真を選ぶ')}</div></div></div>` : ''}
-      ${n === 1 && l.shotId ? `<div class="mn-chips">${act('crop', 'move', '枠の中で写真を動かす', '枠の中で動かす')}${act('auto', 'wand', '手で動かした分を外して、自動の位置に戻す', '自動の位置に戻す')}</div>` : ''}
+      ${n === 1 && l.shotId ? `<div class="mn-chips">${act('crop', 'move', '枠の中で写真を動かす・傾ける', '枠の中で動かす・傾ける')}${act('auto', 'wand', '手で動かした分を外して、自動の位置に戻す', '自動の位置に戻す')}</div>` : ''}
       ${slider('大きさ', 'adjust.zoom', l.adjust.zoom, 30, 400, 1, 100, '%')}
-      ${slider('傾き', 'adjust.rot', l.adjust.rot, -20, 20, 0.1, 1, '°')}
+      ${slider('写真の傾き', 'adjust.rot', l.adjust.rot, -20, 20, 0.1, 1, '°')}
       <div class="mn-row"><span>寄り</span><select data-f="part" data-null aria-label="寄りの部位"><option value="">なし（顔全体）</option>${(Object.keys(PART_LABEL) as Part[]).map((p) => `<option value="${p}" ${l.part === p ? 'selected' : ''}>${PART_LABEL[p]}</option>`).join('')}</select></div>`, true) +
       sec('hide', 'blur', 'ぼかし・背景', '目元を隠す・背景を黒く', list(missing ? '<em>ぼかし未設定</em>' : `ぼかし${l.blurEyes ? 'オン' : 'オフ'}`, l.blackBg > 0 && `黒 ${Math.round(l.blackBg)}%`), `
       ${tgl('目元をぼかす', 'blurEyes', l.blurEyes)}${l.blurEyes ? `<div class="mn-in">${blurUi(l, n)}</div>` : ''}

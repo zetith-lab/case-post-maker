@@ -197,7 +197,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     if (bl) s += boxHtml(bl, bl.rot, 'sub', eyesHtml(bl));
     else if (ed.crop) {
       const l = ed.layer(ed.crop);
-      if (l) s += boxHtml(l, l.rot, 'crop', '<u></u>');
+      if (l) s += boxHtml(l, l.rot, 'crop', `<u></u><i class="mn-hd rot" data-h="prot" title="中の写真だけ傾ける">${ic('rotate', 16)}</i>`);
     } else if (ed.editing) {
       /* 文字の欄だけ見せる */
     } else if (sel.length === 1) {
@@ -218,6 +218,8 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     }
     deco.innerHTML = s;
     cropBar.hidden = !ed.crop;
+    const c = ed.layer(ed.crop);
+    if (c?.kind === 'photo') cropBar.querySelector('span')!.textContent = `ドラッグで移動・丸い矢印で傾き ${c.adjust.rot.toFixed(1)}°`;
     blurBar.hidden = !bl;
   };
 
@@ -242,7 +244,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
   /* ---------- 操作 ---------- */
   let gest: Gesture | null = null;
   const pts = new Map<number, PointerEvent>();
-  let pinch: { d: number; z: number; mx: number; my: number; zoom0?: number } | null = null;
+  let pinch: { d: number; z: number; mx: number; my: number; zoom0?: number; rot0: number; a: number } | null = null;
   const at = (e: { clientX: number; clientY: number }): [number, number] => {
     const r = pageEl.getBoundingClientRect();
     return [(e.clientX - r.left) / z, (e.clientY - r.top) / z];
@@ -296,7 +298,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
         if (ev.shiftKey || Math.abs(r - near) < 3) r = near;
         r = Math.round(r * 10) / 10;
         d = r - deg;
-        badge = `${normDeg(r)}°`;
+        badge = `${one?.kind === 'photo' ? '枠ごと ' : ''}${normDeg(r)}°`;
         put((l) => rotateAbout(l, d, mx, my));
       });
     } else if (k.length === 2) {
@@ -357,6 +359,24 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       ed.doc = gest!.doc;
       ed.editPhoto([id], (q) => ({ ...q, adjust: { ...q.adjust, dx: l.adjust.dx + dx / l.w, dy: l.adjust.dy + dy / l.h } }), true);
       badge = '';
+    });
+  };
+
+  /** 写真の傾き。設定のスライダーと同じ範囲で、まっすぐ（0°）の近くは 0° にそろえる */
+  const tilt = (deg: number) => (Math.abs(deg) < 0.4 ? 0 : clamp(Math.round(deg * 10) / 10, -20, 20));
+  /** 枠はそのままで、中の写真だけ傾ける */
+  const startTilt = (e: PointerEvent, id: string) => {
+    const base = ed.page;
+    const l = base.layers.find((q) => q.id === id);
+    if (l?.kind !== 'photo') return;
+    const mx = l.x + l.w / 2, my = l.y + l.h / 2;
+    const [sx, sy] = at(e);
+    const a0 = Math.atan2(sy - my, sx - mx);
+    begin(e, new Set(base.layers.map((q) => q.id)), (x, y) => {
+      const v = tilt(l.adjust.rot + normDeg(((Math.atan2(y - my, x - mx) - a0) * 180) / Math.PI));
+      ed.doc = gest!.doc;
+      ed.editPhoto([id], (q) => ({ ...q, adjust: { ...q.adjust, rot: v } }), true);
+      badge = `写真 ${v}°`;
     });
   };
 
@@ -432,11 +452,12 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       endGesture(true);
       const [a, b] = [...pts.values()];
       const c = ed.layer(ed.crop);
-      pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, z, mx: (a.clientX + b.clientX) / 2, my: (a.clientY + b.clientY) / 2, zoom0: c?.kind === 'photo' ? c.adjust.zoom : undefined };
+      pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, z, mx: (a.clientX + b.clientX) / 2, my: (a.clientY + b.clientY) / 2, zoom0: c?.kind === 'photo' ? c.adjust.zoom : undefined, rot0: c?.kind === 'photo' ? c.adjust.rot : 0, a: Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX) };
       return;
     }
     if (pts.size > 2) return;
     const hd = t.closest<HTMLElement>('[data-h]');
+    if (hd?.dataset.h === 'prot') return ed.crop ? startTilt(e, ed.crop) : undefined;
     if (hd) return startHandle(e, hd.dataset.h!);
 
     const [x, y] = at(e);
@@ -531,7 +552,10 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       const c = ed.layer(ed.crop);
       if (pinch.zoom0 !== undefined && c) {
         const v = clamp((pinch.zoom0 * d) / pinch.d, 0.3, 6);
-        ed.editPhoto([c.id], (q) => ({ ...q, adjust: { ...q.adjust, zoom: v } }), true);
+        // 広げるだけのときに傾かないように、5° ひねるまでは傾けない
+        const turn = normDeg(((Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX) - pinch.a) * 180) / Math.PI);
+        const r = Math.abs(turn) <= 5 ? pinch.rot0 : tilt(pinch.rot0 + turn - Math.sign(turn) * 5);
+        ed.editPhoto([c.id], (q) => ({ ...q, adjust: { ...q.adjust, zoom: v, rot: r } }), true);
       } else {
         el.scrollLeft -= mx - pinch.mx;
         el.scrollTop -= my - pinch.my;
