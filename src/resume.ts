@@ -59,6 +59,8 @@ export interface Work {
   sheetSel: number;
   /** 自由に書いた時期ラベル（元の表記 → 書いた文字）。古い保存データにはない */
   ownWords?: Record<string, string>;
+  /** pairs・singles・sheet が、どの目的・時期のものか（目的の画面で選び直した途中で閉じたとき用）。古い保存データにはない */
+  built?: string | null;
 }
 
 function all(): Record<string, Work> {

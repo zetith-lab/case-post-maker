@@ -127,6 +127,22 @@ const prompt: PromptInput = {
 let promptOf: string | null = null;
 /** 自由に書いた時期ラベル（元の表記 BEFORE・AFTER 6M → 書いた文字）。この患者の作業にだけ残し、テンプレートには入れない */
 let ownWords: Record<string, string> = {};
+/** 目的・部位・術後の時期ごとの、選んだ写真と調整。目的の画面に戻っても、ほかの目的を見ても消えないように覚える（この患者を開いている間だけ） */
+interface Kept {
+  pairs: PairItem[];
+  singles: SingleItem[];
+  sheet: Sheet | null;
+  sheetSel: number;
+  /** 覚えたときの写真の並びと分類。変わっていたら選び直す */
+  shots: string;
+}
+const kept = new Map<string, Kept>();
+/** 目的ごとの仕上げ（サイズ・見出しなど） */
+const finKept = new Map<Purpose, { fin: F.FinishSettings; from: F.Template | null; clinic: string }>();
+/** 今の pairs・singles・sheet が、どの目的・時期のものか */
+let built: string | null = null;
+/** それを組んだときの写真の並びと分類 */
+let builtShots = '';
 /** 写真に入れる時期ラベル。自由に書いた文字があればそれ、なければ選んだ言葉づかい */
 const wordFor = (label: string) => ownWords[label] ?? F.wordOf(fin.labelWord, label);
 /** 前の患者の作業（比較写真・経過シート）を空にする。依頼文も、同じ患者（to）のものでなければ空にする */
@@ -138,6 +154,9 @@ function clearWork(to: string | null) {
   afterIdx = -1;
   finIdx = 0;
   ownWords = {};
+  built = null;
+  kept.clear();
+  finKept.clear();
   if (promptOf !== to) Object.assign(prompt, { procedures: '', sex: '女性', scope: '部分モニター', revision: false, concern: '', comment: '' } satisfies Partial<PromptInput>);
   promptOf = to;
 }
@@ -384,6 +403,7 @@ function saveNow() {
       sheet: sheet ? { ...sheet, picks: sheet.picks.map((x) => ({ round: x.round, side: side(x.side) })) } : null,
       sheetSel,
       ownWords,
+      built,
     },
     loadRecent().map((r) => r.p.path),
   );
@@ -438,6 +458,8 @@ function applyWork(w: RS.Work): number {
     : null;
   if (sheet && sheet.labels.length !== sheet.picks.length) sheet.labels = defaultLabels(sheet.picks);
   sheetSel = w.sheetSel;
+  built = w.built ?? (w.screen === 'make' ? null : makeKey());
+  builtShots = shotsKey();
   return miss;
 }
 function resumeWork(w: RS.Work) {
@@ -881,6 +903,7 @@ function sizeChips(mk: F.MakeKind) {
 const MAIN_PURPOSES: Purpose[] = ['post', 'single'];
 
 function showMake() {
+  if (screen !== 'make') (makeSize = sizeKey()), (makeLay = autoLay());
   setScreen('make');
   const hasB = rounds.some((r) => r.isBefore && r.shots.length);
   const hasA = afterRounds().length > 0;
@@ -926,13 +949,17 @@ function showMake() {
       <small>${why[k] || d.sub}</small></button>`);
     b.onclick = () => {
       if (makeSel === k) return;
+      if (makeSel) finKept.set(makeSel, { fin: F.cloneFinish(fin), from: finFrom, clinic: PF.activeClinic().id });
       makeSel = k;
       purpose = k;
       kind = d.kind;
       const t = F.defaultTemplate(templates, d.kind);
-      fin = F.cloneFinish(t.settings);
-      finFrom = t;
-      applyClinic(fin);
+      const mine = finKept.get(k);
+      fin = F.cloneFinish(mine ? mine.fin : t.settings);
+      finFrom = mine ? mine.from : t;
+      if (mine?.clinic !== PF.activeClinic().id) applyClinic(fin);
+      makeSize = sizeKey();
+      makeLay = autoLay();
       showMake();
     };
     (MAIN_PURPOSES.includes(k) ? grid : restGrid).append(b);
@@ -990,6 +1017,16 @@ function showMake() {
     }</button></div>`),
   );
   $('#next').onclick = () => makeSel && startMake(makeSel);
+  if (makeSel && makeSel !== 'multi' && hasKept()) {
+    const again = h(`<section class="card rowx"><span>前に選んだ写真と調整が残っています</span><button class="chip" id="again">自動で選び直す</button></section>`);
+    $('#next').parentElement!.before(again);
+    $('#again', again).onclick = () => {
+      const k = makeKey();
+      kept.delete(k);
+      if (built === k) built = null;
+      startMake(makeSel!);
+    };
+  }
 
   if (made.length) {
     app.append(h(`<h2 class="sect">${patient ? 'この患者で' : 'ここで'}作ったもの</h2>`));
@@ -1004,21 +1041,82 @@ function showMake() {
 
 /** 目的・画像サイズを決めたあと、写真の選択へ（fin はすでに目的の型＋選んだサイズ） */
 function startMake(p: Purpose) {
+  if (p !== 'multi') stash(); // 複数症例はストックだけを使うので、今の写真はそのまま残す
   purpose = p;
   kind = purposeDef(p).kind;
   if (p === 'multi') {
     if (!stockSel.length) stockSel = stock.slice(0, 4).map((e) => e.id);
     showStock();
   } else if (kind === 'single') {
-    singles = [];
+    if (!useKept()) singles = [];
+    setBuilt();
     showSingle();
   } else if (kind === 'sheet') {
-    initSheet();
+    if (!useKept() || !sheet) initSheet();
+    else if (sizeKey() !== makeSize) Object.assign(sheet, sheetShape(Math.max(1, sheet.picks.length), fin));
+    setBuilt();
     showSheet();
   } else {
     if (afterIdx < 0 || !rounds[afterIdx] || rounds[afterIdx].isBefore || !rounds[afterIdx].shots.length) afterIdx = afterRounds().at(-1)!.i;
-    buildPairs();
+    openPairs();
+    // 目的の画面でサイズを変えて、合う並びが変わったときだけ、並びをそろえ直す
+    if (sizeKey() !== makeSize && autoLay() !== makeLay) for (const x of pairs) x.layout = autoLay();
     showSuggest();
+  }
+}
+/** 目的の画面に入ったときのサイズと、それに合う並び */
+let makeSize = '', makeLay: Layout = 'lr';
+const sizeKey = () => `${fin.size.w}x${fin.size.h}`;
+/** 縦長すぎる出力（ストーリーズなど）は上下、それ以外は左右に並べる */
+const autoLay = (): Layout => {
+  const C = F.contentSize(fin);
+  return C.w / C.h < 0.7 ? 'tb' : 'lr';
+};
+/** 覚えるときの見出し。写真の選び方が変わるもの（目的・寄る部位・術後の時期）ごとに分ける */
+const makeKey = () => {
+  if (kind === 'single' || kind === 'sheet') return purpose;
+  const i = rounds[afterIdx] && !rounds[afterIdx].isBefore && rounds[afterIdx].shots.length ? afterIdx : (afterRounds().at(-1)?.i ?? -1);
+  return `${purpose}|${purpose === 'part' ? partSel : ''}|${i}`;
+};
+const shotsKey = () => rounds.map((r) => r.shots.map((s) => `${s.id}:${s.skip ? 'skip' : s.angle}`).join()).join('/');
+const hasWork = (k: Kept) => k.pairs.length > 0 || k.singles.length > 0 || !!k.sheet?.picks.length;
+const hasKept = () => {
+  const k = built === makeKey() ? { pairs, singles, sheet, sheetSel, shots: builtShots } : kept.get(makeKey());
+  return !!k && hasWork(k) && k.shots === shotsKey();
+};
+const setBuilt = () => ((built = makeKey()), (builtShots = shotsKey()));
+/** 今の写真と調整を覚えて、画面のぶんは空にする */
+function stash() {
+  if (built) kept.set(built, { pairs, singles, sheet, sheetSel, shots: builtShots });
+  built = null;
+  pairs = [];
+  singles = [];
+  sheet = null;
+  sheetSel = 0;
+}
+/** 覚えていたものを戻す。写真を足した・分類を直したあとは戻さない（false） */
+function useKept(): boolean {
+  const k = kept.get(makeKey());
+  if (!k || !hasWork(k) || k.shots !== shotsKey()) return false;
+  ({ pairs, singles, sheet, sheetSel } = k);
+  return true;
+}
+/** 比較ペアを、覚えていればそれで、なければ自動で組む */
+function openPairs() {
+  const old = kept.get(makeKey())?.pairs ?? [];
+  if (!useKept()) {
+    buildPairs();
+    keepSame(old);
+  }
+  // 2段組みの下段は、寄る部位を変えたときだけ組み直す
+  if (purpose === 'stack') for (const p of pairs) if (p.zoom?.part !== partSel) p.zoom = zoomOf(p.angle, p.before.shot, p.after.shot);
+  setBuilt();
+}
+/** 組み直したペアのうち、写真が前と同じものは、前の調整をそのまま使う */
+function keepSame(old: PairItem[]) {
+  for (const p of pairs) {
+    const o = old.find((x) => x.angle === p.angle);
+    if (o && o.before.shot === p.before.shot && o.after.shot === p.after.shot) Object.assign(p, o);
   }
 }
 
@@ -1026,9 +1124,7 @@ function startMake(p: Purpose) {
 // 写真の提案（比較ペア・1枚ずつ）
 // =====================================================================
 function buildPairs() {
-  // 縦長すぎる出力（ストーリーズなど）は上下、それ以外は左右に並べる
-  const C = F.contentSize(fin);
-  const lay: Layout = C.w / C.h < 0.7 ? 'tb' : 'lr';
+  const lay = autoLay();
   pairs = makePairs(usable(rounds[beforeIdx()].shots), usable(rounds[afterIdx].shots), wholeFace(purpose === 'part' ? partSel : null)).map((p) => ({
     angle: p.angle,
     before: newSide(p.before),
@@ -1231,10 +1327,8 @@ function showSuggest() {
           if (!s.skip) s.angle = v as Angle;
           const keep = pairs;
           buildPairs();
-          for (const p of pairs) {
-            const old = keep.find((x) => x.angle === p.angle);
-            if (old && old.before.shot === p.before.shot && old.after.shot === p.after.shot) Object.assign(p, old);
-          }
+          keepSame(keep);
+          setBuilt();
           drawList();
         };
         fix.append(row);
@@ -1247,8 +1341,9 @@ function showSuggest() {
   $('#back').onclick = showMake;
   $$<HTMLButtonElement>('#after .chip').forEach((b) => {
     b.onclick = () => {
+      stash();
       afterIdx = Number(b.dataset.i);
-      buildPairs();
+      openPairs();
       showSuggest();
     };
   });

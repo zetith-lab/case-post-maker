@@ -541,6 +541,8 @@ export function openManual(opts: ManualOptions): void {
   });
   for (const t of ['pointerup', 'pointercancel']) head.addEventListener(t, () => (grab = -1));
 
+  /** 開いたときか、最後に書き出したときの作品。今の作品がこれと同じなら、戻っても失うものはない */
+  let safe = ed.doc;
   const run: Record<string, () => void> = {
     undo: () => ed.undo(),
     redo: () => ed.redo(),
@@ -561,11 +563,17 @@ export function openManual(opts: ManualOptions): void {
     tabLay: () => setLow(true, true),
     shut: () => setLow(false),
     layers: () => ((ui.layers = !ui.layers), layoutUi()),
-    exit: () => {
+    exit: () => void (async () => {
       ed.commit();
+      // 閉じると作品は残らない。書き出していない変更があるときだけ確かめる
+      if (ed.doc !== safe && !(await ask(el, {
+        title: '書き出していない変更があります',
+        text: '戻ると、この作品の変更は消えて、元には戻せません。',
+        ok: '変更を捨てて戻る', cancel: '編集を続ける', risky: true,
+      }))) return;
       destroy();
       opts.onExit(out());
-    },
+    })(),
     export: () => void doExport(),
   };
   const exportBtn = $<HTMLButtonElement>('[data-do="export"]');
@@ -600,7 +608,9 @@ export function openManual(opts: ManualOptions): void {
     if (n && !(await ask(el, { title: `読み込めていないものが ${n} 個あります`, text: 'このまま書き出すと、その写真や画像は抜けます。', ok: 'このまま書き出す', cancel: '戻って直す' }))) return;
     try {
       syncDbx();
+      const doc = ed.doc;
       await sendButton(exportBtn, () => opts.onExport(out(), { dropbox: !dbxRow.hidden && dbxBox.checked }));
+      safe = doc;
     } catch (e) {
       if ((e as Error)?.name === 'AbortError') exportBtn.classList.remove('m-shake', 'm-invalid');
       else toast((e as Error)?.message || '書き出せませんでした。もう一度お試しください', { error: true, ms: 5000 });

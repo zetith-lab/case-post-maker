@@ -174,11 +174,12 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
       </section>
       <section class="ed-panel" data-p="auto">
         <h3 class="ed-h">${icon('wand', 16)}自動の位置に戻す</h3>
-        <p class="ed-note">手で動かした位置・大きさ・傾きを外して、アプリが最初にそろえた状態に戻します。</p>
+        <p class="ed-note">手で動かした位置・大きさ・傾きを外して、アプリが最初にそろえた状態に戻します。目元ぼかしはそのまま残ります。</p>
         <div class="ed-chips">
           <button class="ed-chip wide" data-a="autoSel">${icon('wand', 20)}<span data-v="autoSel"></span></button>
           ${N > 1 ? '<button class="ed-chip wide" data-a="autoAll"><span>すべて</span></button>' : ''}
         </div>
+        <div class="ed-chips"><button class="ed-chip wide" data-a="autoEye">${icon('blur', 20)}<span>この写真の目元ぼかしを自動に戻す</span></button></div>
       </section>
       <nav class="ed-tabs">${tabs.map(
         ([t, ic, lab]) => `<button class="ed-tab" data-tab="${t}">${icon(ic, 24)}<span>${lab}</span></button>`,
@@ -648,18 +649,21 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
   }
 
   const reset = (w: Which) => {
+    // 手で直した目元ぼかしは消さない（位置だけ直したいときに、目が出てしまわないように）
     work[w].adj[layout] = { ...NO_ADJUST };
-    work[w].blurs = work[w].shot.a.eyes.map((e) => ({ ...e }));
   };
   q('[data-a="autoSel"]').onclick = () => {
     reset(sel);
+    commit();
+  };
+  q('[data-a="autoEye"]').onclick = () => {
+    work[sel].blurs = work[sel].shot.a.eyes.map((e) => ({ ...e }));
     selBlur = -1;
     commit();
   };
   if (N > 1)
     q('[data-a="autoAll"]').onclick = () => {
       work.forEach((_, i) => reset(i));
-      selBlur = -1;
       commit();
     };
 

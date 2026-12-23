@@ -60,16 +60,16 @@ export function sheet(host: HTMLElement, title: string, body: string, onClose?: 
   host.append(ov);
   return { el: ov, remove: () => ov.remove(), close };
 }
-/** はい／いいえ */
-export function ask(host: HTMLElement, o: { title: string; text: string; ok: string; cancel?: string }): Promise<boolean> {
+/** はい／いいえ。risky = 元に戻せないこと。やめる側を目立たせる */
+export function ask(host: HTMLElement, o: { title: string; text: string; ok: string; cancel?: string; risky?: boolean }): Promise<boolean> {
   return new Promise((res) => {
-    const s = sheet(host, o.title, `<p class="mn-p">${esc(o.text)}</p><div class="mn-2"><button class="mn-btn" data-close>${esc(o.cancel ?? 'やめる')}</button><button class="mn-btn pri" data-ok>${esc(o.ok)}</button></div>`, () => res(false));
+    const s = sheet(host, o.title, `<p class="mn-p">${esc(o.text)}</p><div class="mn-2"><button class="mn-btn ${o.risky ? 'pri' : ''}" data-close>${esc(o.cancel ?? 'やめる')}</button><button class="mn-btn ${o.risky ? '' : 'pri'}" data-ok>${esc(o.ok)}</button></div>`, () => res(false));
     const b = s.el.querySelector<HTMLButtonElement>('[data-ok]')!;
     b.onclick = (e) => {
       e.stopPropagation();
       s.remove();
       res(true);
     };
-    b.focus();
+    (o.risky ? s.el.querySelector<HTMLButtonElement>('.mn-btn[data-close]')! : b).focus();
   });
 }
