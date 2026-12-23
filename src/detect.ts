@@ -74,6 +74,8 @@ export interface Analysis {
   headW: number;
   /** 顔ランドマーク 478点（x0,y0,x1,y1,…、元写真の座標）。取れなければ null */
   lm: Float32Array | null;
+  /** 顔ランドマークが取れない横顔の、目の中心と顎先（元写真の座標）。大きさをそろえるためだけに使う（向きの分類・目元ぼかしには使わない） */
+  side?: { eye: { x: number; y: number }; chin: { x: number; y: number } };
   /** 顔検出の6点（右目・左目・鼻先・口・右耳・左耳、元写真の座標） */
   kp: { x: number; y: number }[];
   /** 肌の色（Lab の平均と標準偏差）。色合わせの基準 */
@@ -214,6 +216,45 @@ export function uprightRotation(src: HTMLCanvasElement): 0 | 90 | 180 | 270 {
   if (p0.level) return 0;
   const best = rest.sort((a, b) => b.score - a.score)[0];
   return best.score > p0.score + 0.15 ? best.deg : 0;
+}
+
+/** 横顔の切り出し方：[顔の枠の何倍を切り出すか, 顔の前の方へずらす量（枠の幅に対する割合）, 左右を反転するか]。実写で取れやすかった順 */
+const SIDE_CROPS: [number, number, boolean][] = [
+  [2.8, -0.15, true], [2.8, 0, true], [3.2, 0, true], [2.4, 0.15, true], [2.8, 0.15, false], [1.8, 0.15, false], [1.8, -0.15, false], [1.4, 0, false],
+  [1.6, -0.15, true], [1.8, 0, true], [1.4, 0.15, true], [1.6, 0, false], [1.4, 0.15, false], [2.1, 0, true], [1.2, -0.15, true], [1.2, 0, false],
+];
+/** 横顔の「目の中心〜顎先」÷ 顔検出の枠の幅のおよその比（実写で 0.63〜0.75） */
+const SIDE_PER_BOX = 0.7;
+/**
+ * 顔ランドマークが取れない横顔の、目の中心と顎先（c の座標）。切り出し方を変えて取り直し、3 回取れたら長さがまん中のものを使う。
+ * 顔検出の枠の下端は顎先より上にも下にも 1 割ほどずれ、顔の大きさがそろわないので、顎先の代わりには使わない。
+ */
+function sideFace(c: HTMLCanvasElement, box: { x: number; y: number; w: number; h: number }, eye: { x: number; y: number }, dir: number): NonNullable<Analysis['side']> {
+  const N = 512;
+  const crop = document.createElement('canvas');
+  crop.width = crop.height = N;
+  const g = crop.getContext('2d')!;
+  const got: { v: number; at: NonNullable<Analysis['side']> }[] = [];
+  for (const [scale, fwd, flip] of SIDE_CROPS) {
+    const size = Math.max(box.w, box.h) * scale;
+    const x0 = box.x + box.w / 2 + dir * fwd * box.w - size / 2, y0 = box.y + box.h / 2 - size / 2;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, N, N);
+    if (flip) g.setTransform(-1, 0, 0, 1, N, 0);
+    g.drawImage(c, x0, y0, size, size, 0, 0, N, N);
+    const l = tasks!.lm.detect(crop).faceLandmarks[0];
+    if (!l) continue;
+    const at = (i: number) => ({ x: x0 + (flip ? 1 - l[i].x : l[i].x) * size, y: y0 + l[i].y * size });
+    const e = [33, 133, 362, 263].map(at), chin = at(CHIN);
+    const mid = { x: e.reduce((v, q) => v + q.x, 0) / 4, y: e.reduce((v, q) => v + q.y, 0) / 4 };
+    const v = chin.y - mid.y;
+    // 逆さま・反対向き・大きさが合わないものは、取り違えなので使わない
+    if (v < box.w * 0.55 || v > box.w * 0.85 || (at(1).x - (at(234).x + at(454).x) / 2) * dir <= 0) continue;
+    got.push({ v, at: { eye: mid, chin } });
+    if (got.length === 3) break;
+  }
+  if (!got.length) return { eye, chin: { x: eye.x, y: eye.y + box.w * SIDE_PER_BOX } };
+  return got.sort((a, b) => a.v - b.v)[got.length >> 1].at;
 }
 
 /** src: 縮小済みの元写真（キャンバス） */
@@ -376,6 +417,13 @@ export function analyze(src: HTMLCanvasElement): Analysis {
     poseSource = 'keypoints';
   }
 
+  let side: Analysis['side'];
+  if (!fl && fd && fd.keypoints.length >= 4) {
+    const [p, q] = fd.keypoints;
+    const s = sideFace(small, { x: fx, y: fy, w: fw, h: fh }, { x: ((p.x + q.x) / 2) * aw, y: ((p.y + q.y) / 2) * ah }, yaw < 0 ? -1 : 1);
+    side = { eye: { x: s.eye.x * up, y: s.eye.y * up }, chin: { x: s.chin.x * up, y: s.chin.y * up } };
+  }
+
   // 肌の色: 顔の枠の中央下寄り（頬〜鼻）で、人物領域内の肌らしい画素の Lab 統計
   const acc6 = [0, 0, 0, 0, 0, 0];
   let sn = 0;
@@ -419,6 +467,7 @@ export function analyze(src: HTMLCanvasElement): Analysis {
     box: { x: fx * up, y: fy * up, w: fw * up, h: fh * up },
     headW: (maxX >= 0 ? maxX - minX : fw * 1.3) * up,
     lm: fl ? Float32Array.from(fl.flatMap((q) => [q.x * aw * up, q.y * ah * up])) : null,
+    side,
     kp: fd ? fd.keypoints.map((q) => ({ x: q.x * aw * up, y: q.y * ah * up })) : [],
     skin,
   };

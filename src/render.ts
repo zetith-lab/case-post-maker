@@ -226,7 +226,7 @@ function faceFrame(a: Analysis) {
   }
   if (a.kp.length >= 4) {
     const eye = { x: (a.kp[0].x + a.kp[1].x) / 2, y: (a.kp[0].y + a.kp[1].y) / 2 };
-    return { eye, chin: { x: a.cx, y: a.chin }, x0: a.box.x, x1: a.box.x + a.box.w, roll: 0 };
+    return { eye: a.side?.eye ?? eye, chin: a.side?.chin ?? { x: a.cx, y: a.chin }, x0: a.box.x, x1: a.box.x + a.box.w, roll: 0 };
   }
   return null;
 }
