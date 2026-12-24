@@ -5,7 +5,7 @@ import { mapLayers, moveTo } from './ops';
 import { layerName } from './panel';
 import type { Ed } from './state';
 
-const KIND_ICON = { photo: 'photos', text: 'text', shape: 'shapes', image: 'wand', logo: 'logo' } as const;
+const KIND_ICON = { photo: 'photos', text: 'text', shape: 'shapes', image: 'wand', logo: 'logo', pen: 'pen' } as const;
 
 export function makeLayers(ed: Ed, box: HTMLElement) {
   const row = (l: Layer) => {

@@ -119,6 +119,8 @@ export function newLayer<K extends LayerKind>(kind: K, page: Pick<Page, 'w' | 'h
         return { ...base(short * 0.35, short * 0.35), kind: 'image', src: '', clip: 'none', radius: 0, border: null };
       case 'logo':
         return { ...base(short * 0.35, short * 0.1), kind: 'logo', logoId: 'yoko' };
+      case 'pen':
+        return { ...base(short * 0.3, short * 0.1), kind: 'pen', pen: 'ball', color: '#111111', width: 8, smooth: 2, dash: 'solid', start: 'none', end: 'none', pts: [0.5, 0.5] };
     }
   };
   const made = make();
@@ -378,7 +380,7 @@ function toBlurTune(x: Record<string, unknown>): Pick<PhotoLayer, 'blurStrength'
 function normalizeLayer(x: unknown, page: Page): Layer | null {
   if (!isObj(x)) return null;
   const kind = x.kind as LayerKind;
-  if (!(['photo', 'text', 'shape', 'image', 'logo'] as const).includes(kind)) return null;
+  if (!(['photo', 'text', 'shape', 'image', 'logo', 'pen'] as const).includes(kind)) return null;
   const d = newLayer(kind, page);
   const base = {
     id: str(x.id, '') || d.id,
@@ -448,6 +450,24 @@ function normalizeLayer(x: unknown, page: Page): Layer | null {
         stroke: line(x.stroke),
         radius: toNum(x.radius, 0, 0),
       };
+    case 'pen': {
+      // 点が 1 つでも壊れていると線がどこへ飛ぶか分からないので、その線ごと捨てる
+      const pts = x.pts;
+      if (!Array.isArray(pts) || pts.length < 2 || pts.length % 2 || !pts.every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+      const ends = ['none', 'arrow', 'round', 'bar'] as const;
+      return {
+        ...base,
+        kind: 'pen',
+        pen: oneOf(x.pen, ['ball', 'pencil', 'marker'] as const, 'ball'),
+        color: str(x.color, dl.color),
+        width: toNum(x.width, dl.width, 0.5, 1000),
+        smooth: oneOf(x.smooth, [0, 1, 2, 3] as const, 0),
+        dash: oneOf(x.dash, ['solid', 'dash', 'dot'] as const, 'solid'),
+        start: oneOf(x.start, ends, 'none'),
+        end: oneOf(x.end, ends, 'none'),
+        pts: pts as number[],
+      };
+    }
     case 'image':
       return { ...base, kind: 'image', src: str(x.src, ''), clip: oneOf(x.clip, ['none', 'circle', 'rounded', 'square'] as const, 'none'), radius: toNum(x.radius, 0, 0), border: line(x.border) };
     case 'logo':

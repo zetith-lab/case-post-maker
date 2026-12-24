@@ -1,6 +1,6 @@
 /** 右の設定欄。選んだレイヤーの種類ごとの項目だけを出す。何も選んでいなければページの設定 */
 import { NO_TONE } from '../doc/types';
-import type { Layer, LogoLayer, Page, PhotoLayer, TextLayer } from '../doc/types';
+import type { Layer, LogoLayer, Page, PenKind, PenLayer, PhotoLayer, TextLayer } from '../doc/types';
 import { COLORS, FONTS, LOGO_SHAPES } from '../finish';
 import { BLUR_STRENGTH, eyeBase, eyeRef } from '../doc/model';
 import type { EyeTune } from '../doc/model';
@@ -12,6 +12,7 @@ import { aabb, fitText, group, isLight, isLine, mapLayers, moveBy, normDeg, reor
 import type { Order } from './ops';
 import type { Ed } from './state';
 import { newLayer } from './deps';
+import { DASH, END_L, END_R, MARKER_SEE, maxWidth, PEN_COLORS, PEN_NAME, SMOOTH } from './penbar';
 import { EYE_MAX, EYE_MIN } from './stage';
 import './panel.css';
 import { switchHtml } from '../ui/motion';
@@ -36,6 +37,7 @@ export function layerName(l: Layer): string {
   if (l.kind === 'text') return l.text.trim().split('\n')[0].slice(0, 20) || 'テキスト';
   if (l.kind === 'photo') return `症例写真${l.role === 'before' ? '：術前' : l.role === 'after' ? '：術後' : ''}`;
   if (l.kind === 'shape') return `図形：${SHAPE_NAME[l.shape]}`;
+  if (l.kind === 'pen') return `ペン：${PEN_NAME[l.pen]}`;
   if (l.kind === 'logo') return `ロゴ：${LOGO_SHAPES.find((s) => s.id === l.logoId)?.label ?? ''}`;
   return '画像';
 }
@@ -83,12 +85,12 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
   const num = (label: string, f: string, v: number) =>
     `<label class="mn-num lab"><small>${label}</small><input type="number" inputmode="decimal" data-f="${f}" data-k="1" value="${fmt(v)}" aria-label="${label}"></label>`;
   const fmt = (v: number) => String(Math.round(v * 10) / 10);
-  const colors = (label: string, f: string, v: string | null | undefined, none = '') => {
+  const colors = (label: string, f: string, v: string | null | undefined, none = '', list = COLORS) => {
     const cur = (v ?? '').toLowerCase();
-    const has = COLORS.includes(cur);
+    const has = list.includes(cur);
     const hex = /^#[0-9a-f]{6}$/.test(cur) ? cur : '#ffffff';
     return `<div class="mn-row col"><span>${label}</span><div class="mn-sws" role="group" aria-label="${label}">${none ? `<button class="mn-sw none ${v == null ? 'on' : ''}" data-set="${f}" data-v="null" aria-label="${none}" title="${none}"></button>` : ''}
-      ${COLORS.map((c) => `<button class="mn-sw ${cur === c ? 'on' : ''}" style="background:${c}" data-set="${f}" data-v='"${c}"' aria-label="色 ${c}"></button>`).join('')}
+      ${list.map((c) => `<button class="mn-sw ${cur === c ? 'on' : ''}" style="background:${c}" data-set="${f}" data-v='"${c}"' aria-label="色 ${c}"></button>`).join('')}
       <label class="mn-sw pick ${v && !has ? 'on' : ''}" style="${v && !has ? `background:${esc(v)}` : ''}" title="ほかの色">${v && !has ? '' : ic('plus', 14)}<input type="color" data-f="${f}" value="${hex}" aria-label="${label}：ほかの色"></label></div></div>`;
   };
   const seg = (label: string, f: string, v: Val | undefined, opts: [Val, string, string?][]) =>
@@ -241,7 +243,22 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     );
   };
 
+  const penUi = (l: PenLayer) => {
+    const mk = l.pen === 'marker';
+    return sec('pen', 'pen', 'ペン', '種類・補正・色・太さ', `${dot(l.color)}${list(PEN_NAME[l.pen], `太さ ${Math.round(l.width)}`)}`, `
+      ${seg('種類', 'pen', l.pen, (Object.keys(PEN_NAME) as PenKind[]).map((p) => [p, PEN_NAME[p]]))}
+      ${seg('補正', 'smooth', l.smooth, SMOOTH)}
+      ${colors('色', 'color', l.color, '', PEN_COLORS)}
+      ${slider('太さ', 'width', l.width, 1, maxWidth(l.pen))}
+      ${mk ? seg('透け方', 'opacity', l.opacity, [[MARKER_SEE, '蛍光 40%'], [1, 'マーカー']]) : ''}`, true) +
+      (mk ? '' : sec('penline', 'line', '線の形', '線種・両端の形', list(DASH.find(([k]) => k === l.dash)?.[2], (l.start !== 'none' || l.end !== 'none') && '端の形あり'), `
+      ${seg('線種', 'dash', l.dash, DASH)}
+      ${seg('始まり', 'start', l.start, END_L)}
+      ${seg('終わり', 'end', l.end, END_R)}`));
+  };
+
   const kindUi = (l: Layer, n: number): string => {
+    if (l.kind === 'pen') return penUi(l);
     if (l.kind === 'text') return textUi(l, n);
     if (l.kind === 'photo') return photoUi(l, n);
     if (l.kind === 'shape') {
@@ -345,6 +362,10 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       return z.kind === 'text' ? fitText(z) : z;
     }
     if (f === 'rot') return rotateAbout(l, normDeg(Number(v) - l.rot), l.x + l.w / 2, l.y + l.h / 2);
+    if (f === 'pen' && l.kind === 'pen' && v !== l.pen) {
+      // 蛍光ペンにしたら透かす。やめたら、蛍光ペンの初めの透け方のときだけ元に戻す
+      return { ...l, pen: v as PenKind, opacity: v === 'marker' && l.opacity === 1 ? MARKER_SEE : l.pen === 'marker' && l.opacity === MARKER_SEE ? 1 : l.opacity };
+    }
     if (f === 'name') return { ...l, name: String(v) || undefined };
     if (f.startsWith('lineColors.') && l.kind === 'text') {
       const c = { ...l.lineColors };

@@ -9,8 +9,9 @@ import type { Analysis } from '../detect';
 import { FONTS, LOGO_SHAPES, ruleOf } from '../finish';
 import { apply, colorPlan, mul, renderSide, roundRect, scaleOf, sideMatrix, type ColorXfer, type Mat, type Options, type PairState, type Side } from '../render';
 import { BLUR_STRENGTH, blurEllipses } from './model';
+import { drawPen, penLine, penOver } from './pen';
 import { drawText } from './text';
-import type { ImageLayer, Layer, LogoLayer, Page, PhotoLayer, PhotoSource, RenderCtx, RenderOptions, ShapeLayer, Tone } from './types';
+import type { ImageLayer, Layer, LogoLayer, Page, PenLayer, PhotoLayer, PhotoSource, RenderCtx, RenderOptions, ShapeLayer, Tone } from './types';
 
 /* ---------- types.ts にないもの（足すときは統括に相談。ここでは「あれば使う」） ---------- */
 
@@ -450,8 +451,22 @@ function drawBody(c: CanvasRenderingContext2D, layer: Layer, page: Page, ctx: Re
     case 'shape': drawShape(c, layer); break;
     case 'image': drawImageLayer(c, layer, ctx, opt); break;
     case 'logo': drawLogo(c, layer, ctx); break;
+    case 'pen': drawPen(c, layer); break;
   }
   c.restore();
+}
+
+/** 手描きの線（端の形も含む）が入る範囲。紙の外は切り取る */
+function penArea(l: PenLayer, t: DOMMatrix, cv: HTMLCanvasElement) {
+  const m = penOver(l);
+  const box = penLine(l).reduce((b, p) => ({ x0: Math.min(b.x0, p.x), y0: Math.min(b.y0, p.y), x1: Math.max(b.x1, p.x), y1: Math.max(b.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+  const a = (l.rot * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+  const P = [[box.x0 - m, box.y0 - m], [box.x1 + m, box.y0 - m], [box.x0 - m, box.y1 + m], [box.x1 + m, box.y1 + m]].map(([x, y]) => {
+    const dx = x - l.w / 2, dy = y - l.h / 2;
+    return new DOMPoint(l.x + l.w / 2 + dx * cos - dy * sin, l.y + l.h / 2 + dx * sin + dy * cos).matrixTransform(t);
+  });
+  const x = Math.max(0, Math.floor(Math.min(...P.map((p) => p.x)))), y = Math.max(0, Math.floor(Math.min(...P.map((p) => p.y))));
+  return { x, y, w: Math.min(cv.width, Math.ceil(Math.max(...P.map((p) => p.x)))) - x, h: Math.min(cv.height, Math.ceil(Math.max(...P.map((p) => p.y)))) - y };
 }
 
 /**
@@ -462,14 +477,18 @@ export function renderLayer(c: CanvasRenderingContext2D, layer: Layer, page: Pag
   if (layer.hidden || layer.opacity <= 0 || layer.w <= 0 || layer.h <= 0) return;
   if (layer.opacity >= 1) return drawBody(c, layer, page, ctx, opt);
   // 半透明は、いったん別の紙に描いてから重ねる（帯と文字などの重なりが透けて見えないように）
-  const tmp = newCanvas(c.canvas.width, c.canvas.height);
+  const t = c.getTransform();
+  // 手描きの線は何本も重なるので、線のある範囲だけの紙にする（それ以外はページ全体）
+  const r = layer.kind === 'pen' ? penArea(layer, t, c.canvas) : { x: 0, y: 0, w: c.canvas.width, h: c.canvas.height };
+  if (r.w <= 0 || r.h <= 0) return;
+  const tmp = newCanvas(r.w, r.h);
   const g = tmp.getContext('2d')!;
-  g.setTransform(c.getTransform());
+  g.setTransform(new DOMMatrix([t.a, t.b, t.c, t.d, t.e - r.x, t.f - r.y]));
   drawBody(g, layer, page, ctx, opt);
   c.save();
   c.resetTransform();
   c.globalAlpha *= layer.opacity;
-  c.drawImage(tmp, 0, 0);
+  c.drawImage(tmp, r.x, r.y);
   c.restore();
 }
 

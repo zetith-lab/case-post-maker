@@ -1,12 +1,15 @@
 /** 真ん中のキャンバス: 描く・押して選ぶ・動かす・大きさ・回転・目安線・拡大縮小・その場で文字を打つ */
 import { blurEllipses, eyeBase, eyeRef } from '../doc/model';
-import { photoMatrix } from '../doc/render';
+import { photoMatrix, renderLayer } from '../doc/render';
 import { apply, scaleOf } from '../render';
-import type { Doc, Layer, Page, PhotoLayer, RenderCtx, TextLayer } from '../doc/types';
-import { renderPage } from './deps';
+import { boxOf } from '../doc/pen';
+import type { Pt } from '../doc/pen';
+import type { Doc, Layer, Page, PenLayer, PhotoLayer, RenderCtx, TextLayer } from '../doc/types';
+import { newLayer, renderPage } from './deps';
 import { esc, ic } from './dom';
 import { aabb, clamp, fitText, hit, isLine, mapLayers, moveBy, normDeg, rot, rotateAbout, scaleAbout, setEdge, union } from './ops';
 import type { Box } from './ops';
+import { addStroke } from './penbar';
 import type { Ed } from './state';
 
 const PAD = 56;
@@ -45,7 +48,7 @@ export interface Stage {
 export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; pickPhoto(id: string): void; locked(): void }): Stage {
   const el = document.createElement('div');
   el.className = 'mn-stage';
-  el.innerHTML = `<div class="mn-pad"><div class="mn-page"><canvas></canvas><div class="mn-ov"><div class="mn-deco"></div></div></div></div>
+  el.innerHTML = `<div class="mn-pad"><div class="mn-page"><canvas></canvas><canvas class="mn-live" hidden></canvas><div class="mn-ov"><div class="mn-deco"></div></div></div></div>
     <div class="mn-crop" hidden><span>写真をドラッグして動かす</span><button data-crop-ok>${ic('check', 16)}完了</button></div>
     <div class="mn-crop mn-blurbar" hidden><span>楕円を動かす・端を引いて大きさを変える</span><button>${ic('check', 16)}完了</button></div>`;
   const pad = el.querySelector<HTMLElement>('.mn-pad')!;
@@ -57,6 +60,8 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
   const cropBar = el.querySelector<HTMLElement>('.mn-crop:not(.mn-blurbar)')!;
   const blurBar = el.querySelector<HTMLElement>('.mn-blurbar')!;
   const g2 = cv.getContext('2d')!;
+  /** 描いている途中の線だけを出す紙。ページ全体を描き直さないので、指に遅れない */
+  const live = pageEl.querySelector<HTMLCanvasElement>('.mn-live')!;
 
   /* ---------- 大きさ ---------- */
   let z = 1;
@@ -69,7 +74,8 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
   };
   const fit = () => {
     const p = ed.page;
-    const w = el.clientWidth - PAD * 2, hh = el.clientHeight - PAD * 2;
+    const m = (ed.pen ? 20 : PAD) * 2;
+    const w = el.clientWidth - m, hh = el.clientHeight - m;
     if (w <= 0 || hh <= 0) return;
     z = clamp(Math.min(w / p.w, hh / p.h), 0.05, 4);
     fitting = true;
@@ -138,6 +144,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       cv.height = first.height;
     } else g2.clearRect(0, 0, cv.width, cv.height);
     pics.forEach((x) => x && g2.drawImage(x, 0, 0));
+    if (!ink) live.hidden = true;
     overlay();
   };
 
@@ -198,8 +205,8 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     else if (ed.crop) {
       const l = ed.layer(ed.crop);
       if (l) s += boxHtml(l, l.rot, 'crop', `<u></u><i class="mn-hd rot" data-h="prot" title="中の写真だけ傾ける">${ic('rotate', 16)}</i>`);
-    } else if (ed.editing) {
-      /* 文字の欄だけ見せる */
+    } else if (ed.editing || ed.pen) {
+      /* 文字の欄・描いている線だけ見せる */
     } else if (sel.length === 1) {
       const l = sel[0];
       s += boxHtml(l, l.rot, (l.locked ? 'locked ' : '') + (l.hidden ? 'ghost' : ''), l.locked || l.hidden ? '' : handleHtml(l, handlesOf(l)));
@@ -239,6 +246,72 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     let best = Infinity, line = 0;
     for (const v of vals) for (const t of T) if (Math.abs(t - v) < Math.abs(best)) (best = t - v), (line = t);
     return Math.abs(best) <= lim ? { d: best, line: [line] } : { d: 0, line: [] as number[] };
+  };
+
+  /* ---------- ペン ---------- */
+  /** 描いている途中の線 */
+  let ink: { id: number; type: string; pts: Pt[]; len: number; raf: number } | null = null;
+  /** ペンシルを使っているか。使っている間は、指 1 本では描かない（手のひらで線が入らないように） */
+  let pencil = { used: false, last: -Infinity };
+  const strokeOf = (pts: Pt[], smooth: PenLayer['smooth']): PenLayer => {
+    const { opacity, ...st } = ed.pen!;
+    return { ...newLayer('pen'), ...st, ...boxOf(pts, st.width), smooth, opacity };
+  };
+  const inkDraw = () => {
+    if (!ink || !ed.pen) return;
+    ink.raf = 0;
+    if (live.width !== cv.width || live.height !== cv.height) (live.width = cv.width), (live.height = cv.height);
+    const g = live.getContext('2d')!;
+    g.resetTransform();
+    g.clearRect(0, 0, live.width, live.height);
+    g.setTransform(cv.width / ed.page.w, 0, 0, cv.height / ed.page.h, 0, 0);
+    // 途中は、引いたままの線を見せる
+    renderLayer(g, strokeOf(ink.pts, 0), ed.page, ctx);
+    live.hidden = false;
+  };
+  const inkTo = (e: PointerEvent) => {
+    if (!ink) return;
+    const all = e.getCoalescedEvents?.() ?? [];
+    for (const q of all.length ? all : [e]) {
+      const [x, y] = at(q);
+      const a = ink.pts[ink.pts.length - 1];
+      const d = a ? Math.hypot(x - a.x, y - a.y) : Infinity;
+      if (d < 0.7 / z) continue;
+      if (a) ink.len += d * z;
+      ink.pts.push({ x, y });
+    }
+    if (!ink.raf) ink.raf = requestAnimationFrame(inkDraw);
+  };
+  const inkEnd = (keep: boolean) => {
+    const k = ink;
+    ink = null;
+    if (!k) return;
+    cancelAnimationFrame(k.raf);
+    if (keep && ed.pen) addStroke(ed, strokeOf(k.pts, ed.pen.smooth));
+    paint();
+  };
+  /** 描くモードで押したとき。true = ここで受けた（ほかの操作には渡さない） */
+  const inkDown = (e: PointerEvent): boolean => {
+    if (e.pointerType === 'pen') {
+      // 先に手のひらが触れていたら、そちらは無かったことにする
+      if (ink?.type === 'touch') inkEnd(false);
+      pinch = null;
+      pts.clear();
+      pencil = { used: true, last: Infinity };
+    } else if (e.pointerType === 'touch') {
+      if (pencil.last === Infinity || e.timeStamp - pencil.last < 500) return true;
+      // しっかり描いている途中に 2 本目が触れても、線は消さない
+      if (ink && ink.len > 40) return true;
+    }
+    pts.set(e.pointerId, e);
+    if (pts.size > 1) {
+      inkEnd(false);
+      return false;
+    }
+    if (e.pointerType === 'touch' && pencil.used) return true;
+    ink = { id: e.pointerId, type: e.pointerType, pts: [], len: 0, raf: 0 };
+    inkTo(e);
+    return true;
   };
 
   /* ---------- 操作 ---------- */
@@ -447,6 +520,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     } catch {
       /* 合成イベントなど */
     }
+    if (ed.pen && inkDown(e)) return;
     pts.set(e.pointerId, e);
     if (pts.size === 2) {
       endGesture(true);
@@ -485,8 +559,9 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       ed.emit('view');
     }
     const padPx = (e.pointerType === 'mouse' ? 6 : 16) / z;
-    const under = [...ed.page.layers].reverse().filter((l) => !l.hidden && !l.locked && hit(l, x, y, padPx));
-    const top = under[0];
+    // 選んでいる手描きの線は、箱の中ならどこからでも動かせる
+    const under = [...ed.page.layers].reverse().filter((l) => !l.hidden && !l.locked && hit(l, x, y, padPx, ed.sel.has(l.id)));
+    const top = under.find((l) => hit(l, x, y, padPx));
     const dbl = e.timeStamp - last.t < 380 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24;
     // 2 回押したときの相手は、選んでいるものが下にあればそれ（重なりの下のものも直せる）
     const target = under.find((l) => ed.sel.has(l.id)) ?? top;
@@ -497,6 +572,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     }
     last = { t: e.timeStamp, x: e.clientX, y: e.clientY, id: target?.id ?? '' };
     const add = e.shiftKey || e.metaKey || ed.multi;
+    if (!top && under.length && !add) return startMove(e, () => ed.select([]));
     if (!top) {
       const keep = new Set(ed.sel);
       if (e.pointerType === 'mouse' || ed.multi)
@@ -545,6 +621,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
   const moveEv = (e: PointerEvent) => {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, e);
+    if (ink) return e.pointerId === ink.id ? inkTo(e) : undefined;
     if (pinch && pts.size >= 2) {
       const [a, b] = [...pts.values()];
       const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -576,7 +653,15 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     paint();
   };
   const up = (e: PointerEvent) => {
+    if (e.pointerType === 'pen') pencil.last = e.timeStamp;
     if (!pts.delete(e.pointerId)) return;
+    if (ink) {
+      if (e.pointerId !== ink.id) return;
+      const cut = e.type === 'pointercancel';
+      if (!cut) inkTo(e);
+      // 途中で切られたときは、ペンシルの線だけ残す（指は、手のひらと見なされて切られることがある）
+      return inkEnd(!cut || ink.type === 'pen');
+    }
     if (pinch) {
       if (pts.size < 2) {
         if (pinch.zoom0 !== undefined) ed.commit();
@@ -682,6 +767,10 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
   /* ---------- 変わったとき ---------- */
   let shown = '';
   ed.on(() => {
+    if (!ed.pen) {
+      inkEnd(false);
+      pencil = { used: false, last: -Infinity };
+    }
     const p = ed.page;
     const k = `${p.id}/${p.w}x${p.h}`;
     if (k !== shown) {
@@ -709,6 +798,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     destroy: () => {
       ro.disconnect();
       cancelAnimationFrame(raf);
+      if (ink) cancelAnimationFrame(ink.raf);
     },
   };
 }

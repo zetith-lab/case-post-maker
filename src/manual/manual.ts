@@ -17,6 +17,7 @@ import { addedIn, addImage, forgetImages, manualCtx, onImageReady, prepareImages
 import { makeLayers } from './layers';
 import { carryShots, copyPage, fitText, freshIds, isLight, mapLayers, moveBy } from './ops';
 import { makePanel } from './panel';
+import { makePenBar } from './penbar';
 import type { LogoLayerEx } from './panel';
 import { fillPicker, newMemo } from './picker';
 import { makeStage } from './stage';
@@ -105,6 +106,7 @@ export function openManual(opts: ManualOptions): void {
     locked: () => toast('ロックしています。レイヤーの一覧で外せます'),
   });
   $('.mn-main').append(stage.el);
+  const pen = makePenBar(ed, $('.mn-main'));
   stage.fit();
 
   /** 知らせの「元に戻す」。そのあと別の操作をしていたら、違うものを戻さないように何もしない */
@@ -117,6 +119,7 @@ export function openManual(opts: ManualOptions): void {
   const short = () => Math.min(ed.page.w, ed.page.h);
   /** 真ん中に置く。同じ場所に重なるなら少しずらす */
   const add = (ls: Layer[], center = true) => {
+    pen.stop();
     const p = ed.page;
     let L = ls;
     if (center && ls.length === 1) {
@@ -144,6 +147,7 @@ export function openManual(opts: ManualOptions): void {
     stage.startText(l.id);
   };
   const addShape = (k: string) => {
+    if (k === 'pen') return pen.start();
     const s = short() / 1080;
     const line = { width: Math.max(2, Math.round(6 * s)), color: '#111111' };
     const base = {
@@ -311,7 +315,7 @@ export function openManual(opts: ManualOptions): void {
     },
     shape: {
       title: '図形',
-      items: [['rect', `${ic('rect', 26)}<b>四角</b>`], ['round', `${ic('round', 26)}<b>角丸の四角</b>`], ['ellipse', `${ic('ellipse', 26)}<b>丸</b>`], ['line', `${ic('line', 26)}<b>線</b>`], ['arrow', `${ic('arrow', 26)}<b>矢印</b>`], ['chevron', `${ic('chevron', 26)}<b>山かっこ（›）</b>`]],
+      items: [['pen', `${ic('pen', 26)}<b>ペン（手で描く）</b>`], ['rect', `${ic('rect', 26)}<b>四角</b>`], ['round', `${ic('round', 26)}<b>角丸の四角</b>`], ['ellipse', `${ic('ellipse', 26)}<b>丸</b>`], ['line', `${ic('line', 26)}<b>線</b>`], ['arrow', `${ic('arrow', 26)}<b>矢印</b>`], ['chevron', `${ic('chevron', 26)}<b>山かっこ（›）</b>`]],
       go: addShape,
     },
     logo: {
@@ -328,6 +332,7 @@ export function openManual(opts: ManualOptions): void {
     closePop();
     if (was === k) return;
     stage.endText();
+    pen.stop();
     if (k === 'image') return pickImage(false);
     if (k === 'tpl') return templates();
     const m = MENU[k];
@@ -620,6 +625,8 @@ export function openManual(opts: ManualOptions): void {
     const b = (e.target as Element).closest<HTMLElement>('[data-do]');
     if (!b) return;
     stage.endText();
+    // 書き出し・戻る・設定などを押したら、描くのは終わり
+    if (['export', 'exit', 'multi', 'side'].includes(b.dataset.do!)) pen.stop();
     run[b.dataset.do!]();
   });
 
@@ -653,6 +660,7 @@ export function openManual(opts: ManualOptions): void {
     if (cmd) return;
     if (k === 'escape') {
       closePop();
+      if (ed.pen) return pen.stop(true);
       if (ed.crop) {
         ed.crop = null;
         return ed.emit('view');

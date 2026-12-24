@@ -1,5 +1,5 @@
 /** ③ 画面の状態（作品・選択・取り消し）。作品はイミュータブルなので、丸ごと積むだけで取り消せる */
-import type { Doc, Layer, Page, PhotoLayer, RenderCtx } from '../doc/types';
+import type { Doc, Layer, Page, PenStyle, PhotoLayer, RenderCtx } from '../doc/types';
 import { eyeBase, eyeTunes, setEyeTunes } from '../doc/model';
 import type { EyeTune } from '../doc/model';
 import { clamp, docToneUsed, evenPairs, followSize, mapLayers, mapPage } from './ops';
@@ -27,6 +27,10 @@ export class Ed {
   eye: number | null = null;
   /** その場で打ち直している文字レイヤー */
   editing: string | null = null;
+  /** ペンで描いている間の設定（描いていなければ null） */
+  pen: (PenStyle & { opacity: number }) | null = null;
+  /** 今回ペンで描いた線。doc = その線を足した直後の作品 */
+  strokes: { id: string; doc: Doc }[] = [];
   private hist: Snap[];
   private hi = 0;
   private subs: ((c: Change) => void)[] = [];
@@ -118,7 +122,7 @@ export class Ed {
     this.crop = null;
     const alive = new Set(this.page.layers.map((l) => l.id));
     const keep = [...this.sel].filter((x) => alive.has(x));
-    this.sel = new Set(keep.length ? keep : s.sel.filter((x) => alive.has(x)));
+    this.sel = new Set(this.pen ? [] : keep.length ? keep : s.sel.filter((x) => alive.has(x)));
     this.emit('commit');
   }
   /** 加工の注意を出した印。取り消しの 1 手にはしない */
@@ -133,6 +137,8 @@ export class Ed {
   /* ---------- 選択 ---------- */
   select(ids: Iterable<string>) {
     this.sel = new Set(ids);
+    // 何かを選んだら、描くのは終わり
+    if (this.sel.size) this.pen = null;
     if (this.crop && !(this.sel.size === 1 && this.sel.has(this.crop))) this.crop = null;
     this.emit('sel');
   }

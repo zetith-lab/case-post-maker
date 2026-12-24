@@ -18,7 +18,7 @@ export const DOC_VERSION = 1;
 
 /* ---------- レイヤー ---------- */
 
-export type LayerKind = 'photo' | 'text' | 'shape' | 'image' | 'logo';
+export type LayerKind = 'photo' | 'text' | 'shape' | 'image' | 'logo' | 'pen';
 
 export interface LayerBase {
   id: string;
@@ -153,7 +153,28 @@ export interface LogoLayer extends LayerBase {
   color?: string;
 }
 
-export type Layer = PhotoLayer | TextLayer | ShapeLayer | ImageLayer | LogoLayer;
+export type PenKind = 'ball' | 'pencil' | 'marker';
+export type PenEnd = 'none' | 'arrow' | 'round' | 'bar';
+/** ペンの設定。marker（蛍光ペン）は線種と端の形を使わない */
+export interface PenStyle {
+  pen: PenKind;
+  color: string;
+  /** 太さ（px） */
+  width: number;
+  /** 補正の強さ: 0 = 描いたまま、1 = 弱、2 = 中、3 = 強 */
+  smooth: 0 | 1 | 2 | 3;
+  dash: 'solid' | 'dash' | 'dot';
+  start: PenEnd;
+  end: PenEnd;
+}
+/** 手で描いた線 1 本。補正は描くたびに計算する（src/doc/pen.ts） */
+export interface PenLayer extends LayerBase, PenStyle {
+  kind: 'pen';
+  /** 描いたままの点。箱の幅・高さに対する割合を x, y, x, y … と並べたもの */
+  pts: number[];
+}
+
+export type Layer = PhotoLayer | TextLayer | ShapeLayer | ImageLayer | LogoLayer | PenLayer;
 
 /* ---------- ページ・作品 ---------- */
 

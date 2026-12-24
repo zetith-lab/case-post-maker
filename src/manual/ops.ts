@@ -2,6 +2,7 @@
  * 画面で使う小さな操作（すべてイミュータブル。作品を渡すと、直した新しい作品を返す）と、箱の計算。
  */
 import { NO_TONE } from '../doc/types';
+import { nearLine } from '../doc/pen';
 import type { Doc, Layer, Page, PhotoLayer, TextLayer } from '../doc/types';
 import { measureText } from './deps';
 
@@ -89,8 +90,11 @@ export function union(bs: Box[]): Box {
   const x = Math.min(...bs.map((b) => b.x)), y = Math.min(...bs.map((b) => b.y));
   return { x, y, w: Math.max(...bs.map((b) => b.x + b.w)) - x, h: Math.max(...bs.map((b) => b.y + b.h)) - y };
 }
-export function hit(l: Layer, x: number, y: number, pad: number): boolean {
+/** box = 手描きの線も、線の上だけでなく箱の中ならどこでも当たりにする */
+export function hit(l: Layer, x: number, y: number, pad: number, box = false): boolean {
   const [dx, dy] = rot(x - (l.x + l.w / 2), y - (l.y + l.h / 2), -l.rot);
+  // 顔を囲んだ丸などの中にある写真も押せるように、線の近くだけを当たりにする
+  if (l.kind === 'pen' && !box) return nearLine(l, dx + l.w / 2, dy + l.h / 2) <= l.width / 2 + pad;
   const px = Math.max(0, pad - l.w / 2), py = Math.max(0, pad - l.h / 2);
   return Math.abs(dx) <= l.w / 2 + px && Math.abs(dy) <= l.h / 2 + py;
 }
@@ -105,7 +109,8 @@ export function scaleAbout(l: Layer, k: number, ax: number, ay: number): Layer {
     n.letterSpacing *= k;
     if (n.band) n.band = { ...n.band, padding: n.band.padding * k, radius: n.band.radius * k };
     if (n.stroke) n.stroke = { ...n.stroke, width: n.stroke.width * k };
-  } else if (n.kind !== 'logo') n.radius *= k;
+  } else if (n.kind === 'pen') n.width *= k;
+  else if (n.kind !== 'logo') n.radius *= k;
   return n;
 }
 export function rotateAbout(l: Layer, deg: number, ax: number, ay: number): Layer {
