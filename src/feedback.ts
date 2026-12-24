@@ -41,6 +41,8 @@ const SCREEN_LABEL: Record<string, string> = {
   'as-edittype': 'アシスタント：型を作る・直す',
   'as-manage': 'アシスタント：型の並べ替え・隠す',
   manual: 'カスタム',
+  'as-save': 'ダウンロード：撮影回を選ぶ',
+  'as-save-pick': 'ダウンロード：写真を選ぶ',
 };
 const NAME_KEY = 'aligne-feedback-name-v1';
 const QUEUE_KEY = 'aligne-feedback-queue-v1';

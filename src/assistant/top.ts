@@ -1,4 +1,4 @@
-/** TOP：3 つの入口（症例投稿・アシスタント・手動）と、患者を探す */
+/** TOP：4 つの入口（シンプル・アシスタント・カスタム・ダウンロード）と、患者を探す */
 import { builtinType } from '../doc/catalog';
 import { addLayers, newLayer, updatePage } from '../doc/model';
 import type { Doc } from '../doc/types';
@@ -10,12 +10,14 @@ import { startManual } from './manual-bridge';
 import { esc, num, on, pic, put, view } from './parts';
 import { openManage } from './manage';
 import { openPatient } from './patient';
-import { entry, host, loadSample, loadWork, reset, roundWord, S, sampleDoc, sampleLabel, sampleReady, setEntry, useRoot, type Mode, type Recent } from './state';
+import { openSave } from './save';
+import { entry, host, loadSample, loadWork, reset, roundWord, S, sampleDoc, sampleLabel, sampleReady, setEntry, useRoot, type Entry, type Mode, type Recent } from './state';
 
-const ENT: Record<Mode, [title: string, sub: string, flow: string[]]> = {
+const ENT: Record<Entry, [title: string, sub: string, flow: string[]]> = {
   moriya: ['シンプル', '投稿用の比較ペアや表紙と、投稿の依頼文を作る', ['撮影回', '目的', '写真', '仕上げ', '書き出し・依頼文']],
   assistant: ['アシスタント', '院の Canva の写真欄に合う大きさで、写真だけ出す', ['撮影回', '型', '写真', '書き出し・術式名のコピー']],
   manual: ['カスタム', 'テキスト・図形・ロゴ・ページまで、自分で組む', ['撮影回', 'テキストや図形を置く', '書き出し']],
+  save: ['ダウンロード', '元の写真や作成済みの画像を、そのまま保存する', ['撮影回', '写真', '保存']],
 };
 let query = '';
 /** 患者を読み込んだら検索の文字を消す（次に TOP を開いたとき、最近の患者と続きからが出るように） */
@@ -23,7 +25,8 @@ export const clearQuery = () => void (query = '');
 let who = '';
 /** 入口の絵は毎回同じなので、1 度だけ作る */
 const arts = new Map<Mode, { doc: Doc; pages: number }>();
-function art(m: Mode): string {
+function art(m: Entry): string {
+  if (m === 'save') return '';
   // 見本は院の患者の写真。そろうまで（ログイン前も）絵は出さない
   if (!sampleReady()) return '';
   let a = arts.get(m);
@@ -57,7 +60,7 @@ function workOf(p: dbx.Patient): { mode: 'moriya' | 'assistant'; at: string; tex
   return m && { mode: 'moriya', at: m.at, text: `シンプル・${m.text}` };
 }
 const resume = (p: dbx.Patient, mode: 'moriya' | 'assistant') => (mode === 'moriya' ? host.go.moriya(p, true) : openPatient(p, 'types', true));
-const open = (p: dbx.Patient) => (entry.mode === 'moriya' ? host.go.moriya(p) : openPatient(p, entry.mode === 'manual' ? 'manual' : 'types'));
+const open = (p: dbx.Patient) => (entry.mode === 'save' ? void openSave(p) : entry.mode === 'moriya' ? host.go.moriya(p) : openPatient(p, entry.mode === 'manual' ? 'manual' : 'types'));
 
 export function showTop(error = '') {
   // 読み込みの途中で TOP に戻ったら、そこでやめる
@@ -74,7 +77,7 @@ export function showTop(error = '') {
     });
   const first = m === 'assistant' && !entry.clinicId;
   const recent = host.recent();
-  const ent = (k: Mode) =>
+  const ent = (k: Entry) =>
     `<button class="ent ${k === m ? 'on' : ''}" data-mode="${k}" aria-pressed="${k === m}"><h2>${ENT[k][0]}</h2><small>${ENT[k][1]}</small>${k === m && art(k) ? `<span class="ent-art">${art(k)}</span>` : ''}</button>`;
   const warn = (t: string) => `<p class="alert">${icon('warn', 18)}<span>${esc(t)}</span></p>`;
 
@@ -91,17 +94,18 @@ export function showTop(error = '') {
         <div class="cont">${w.art.length ? `<div class="six">${w.art.map((x) => `<span class="${x.use ? '' : 'yet'}">${put(x.canvas)}<small>${esc(x.label)}</small></span>`).join('')}</div>` : ''}
         <div class="hd" style="align-items:center"><span><b>${esc(r.p.kana || '—')}</b>　<small class="num">${esc(r.p.karte)}</small><small style="display:block">${esc(w.text)}</small></span><button class="go" data-cont>続きから</button></div></div>`;
     }
+    if (m === 'save') return '';
     return `<div class="hd"><h3>写真なしで始める</h3></div>
       <div class="ch"><button data-man="blank">${icon('plus', 18)}白紙のページ</button><button data-man="template">${icon('layers', 18)}テンプレートから</button><button data-man="cases">${icon('grid', 18)}複数症例を並べる</button></div>`;
   };
   const last = (r: Recent) => (m === 'assistant' ? r.lastA : m === 'moriya' ? r.last : '') ?? '';
   const row = (r: Recent, i: number) => {
-    const w = m === 'manual' ? null : workOf(r.p);
+    const w = m === 'manual' || m === 'save' ? null : workOf(r.p);
     return `<div class="row"><button data-recent="${i}"><b>${esc(r.p.kana || '—')}</b>　<small class="num" style="display:inline">${esc(r.p.karte)}</small>
         <small>${esc([dbx.clinicLabel(r.p.clinic), r.p.doctor, r.p.procedures.replace(/_/g, '・')].filter(Boolean).join('・'))}</small></button>
       ${w ? `<button class="row-b" data-resume="${i}"><b>続きから</b><small>${host.dateLabel(w.at)}・${esc(w.text)}</small></button>` : `<span>${host.dateLabel(r.at)}<small>${esc(last(r))}</small></span>`}</div>`;
   };
-  const local = `<button class="ln s" data-local>${icon('photos', 18)}端末の写真から作る</button>`;
+  const local = m === 'save' ? '' : `<button class="ln s" data-local>${icon('photos', 18)}端末の写真から作る</button>`;
   const stock = host.stockCount();
   const find = !logged
     ? `<div class="srch" style="display:grid;gap:12px;justify-items:start"><h3>患者を探す</h3><span>Dropbox の症例写真フォルダから探します。最初に一度だけログインが必要です</span>
@@ -118,8 +122,8 @@ export function showTop(error = '') {
 
   const root = view('top', () => `<header class="bar"><div class="bar-l"><img src="${host.base}icons/icon-192.png" alt="" width="28" height="28" style="margin-left:8px;border-radius:6px"><b style="font-size:16px">Aligne</b></div><span></span>
       <div class="bar-r"><small id="who" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${logged ? who : ''}</small>${logged ? `<button class="ic" data-logout aria-label="Dropbox からログアウト">${icon('logout')}</button>` : ''}${feedbackBtn().replace('class="ib"', 'class="ic"')}</div></header>
-    <div class="top2"><nav class="ents" aria-label="作り方">${ent('moriya')}${ent('assistant')}${ent('manual')}
-      <div class="sets"><button data-set="profiles">院・医師</button><button data-set="types">型</button><button data-set="master">術式マスタ</button><button data-set="templates">テンプレート</button><button data-set="logos">ロゴ・素材</button></div></nav>
+    <div class="top2"><nav class="ents" aria-label="作り方">${ent('moriya')}${ent('assistant')}${ent('manual')}${ent('save')}
+      <div class="sets"><button data-set="types">型</button><button data-set="master">術式マスタ</button><button data-set="templates">テンプレート</button><button data-set="logos">ロゴ・素材</button></div></nav>
     <main class="desk ${first ? 'wait' : ''}">${head()}${host.models() === 'loading' ? '<small>顔の解析を準備中です（初回だけ少し時間がかかります）</small>' : ''}${host.models() === 'error' ? warn('解析の準備に失敗しました。ネットにつないで再読み込みしてください。') : ''}${error && !noRoot ? warn(error) : ''}
       ${find}${offPrompt}
       <small class="prv">${icon('lock', 14).replace('<svg', '<svg style="vertical-align:-2px;margin-right:4px"')}写真はこの端末の中だけで処理します。作成済みの保存先は院の Dropbox だけです</small></main></div>`);
@@ -128,7 +132,7 @@ export function showTop(error = '') {
   if (first) root.querySelectorAll<HTMLElement>('.desk > :nth-child(n + 3):not(.prv)').forEach((e) => (e.inert = true));
   on(root, '[data-mode]', (b) => {
     if (b.dataset.mode === entry.mode) return;
-    setEntry({ mode: b.dataset.mode as Mode });
+    setEntry({ mode: b.dataset.mode as Entry });
     showTop();
     host.app.querySelector<HTMLElement>('.ent.on')?.focus();
   });

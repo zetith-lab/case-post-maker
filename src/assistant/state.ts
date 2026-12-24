@@ -68,10 +68,12 @@ export const setHost = (h: Host) => (host = h);
 
 /* ---------- 前回の入口と院（この端末が覚える） ---------- */
 const EKEY = 'aligne-entry-v1';
-export const entry: { mode: Mode; clinicId: string; dropbox: boolean } = { mode: 'moriya', clinicId: '', dropbox: true };
+/** TOP の入口。save（ダウンロード）は写真を取り出すだけで、作品は作らない */
+export type Entry = Mode | 'save';
+export const entry: { mode: Entry; clinicId: string; dropbox: boolean } = { mode: 'moriya', clinicId: '', dropbox: true };
 try {
   const e = JSON.parse(localStorage.getItem(EKEY) || '{}');
-  if (['moriya', 'assistant', 'manual'].includes(e.mode)) entry.mode = e.mode;
+  if (['moriya', 'assistant', 'manual', 'save'].includes(e.mode)) entry.mode = e.mode;
   if (PF.clinics.some((c) => c.id === e.clinicId)) entry.clinicId = e.clinicId;
   if (e.dropbox === false) entry.dropbox = false;
 } catch {

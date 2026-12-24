@@ -15,7 +15,7 @@ export async function giveFiles(files: File[]): Promise<void> {
     a.href = URL.createObjectURL(f);
     a.download = f.name;
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     // 続けて押すと、2 枚目からを捨てるブラウザがある
     await new Promise((r) => setTimeout(r, 120));
   }

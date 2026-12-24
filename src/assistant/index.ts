@@ -1,7 +1,7 @@
 /** TOP と ② アシスタント。main.ts はここだけを使う */
 import './assistant.css';
 import { startManual } from './manual-bridge';
-import { S, saveWork, reset, setHost, useRoot, whenChanged, entry, type Host, type Round } from './state';
+import { S, saveWork, reset, setHost, useRoot, whenChanged, entry, type Host, type Mode, type Round } from './state';
 import { clearQuery, showTop } from './top';
 import { openTypes } from './types';
 
@@ -24,7 +24,7 @@ export function init(h: Host) {
     saveWork();
   });
 }
-export const mode = () => entry.mode;
+export const mode = (): Mode => (entry.mode === 'save' ? 'moriya' : entry.mode);
 /** ① で患者を読み込む前に、② の写真を手放す */
 export function release() {
   clearQuery();

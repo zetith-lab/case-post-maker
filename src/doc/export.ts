@@ -1,5 +1,5 @@
 /** 作品の書き出し（ページごとに 1 ファイル）と ZIP。すべて端末の中で行う。 */
-import { zipSync } from 'fflate';
+import { Zip, ZipPassThrough, zipSync } from 'fflate';
 import { renderPage } from './render';
 import type { Doc, Page, RenderCtx } from './types';
 
@@ -71,4 +71,32 @@ export async function zipFiles(files: ExportFile[]): Promise<Blob> {
     data[name] = new Uint8Array(await f.blob.arrayBuffer());
   }
   return new Blob([zipSync(data, { level: 0 }) as Uint8Array<ArrayBuffer>], { type: 'application/zip' });
+}
+
+export interface ZipItem extends ExportFile {
+  /** ZIP の中のフォルダ */
+  dir: string;
+}
+/** 写真をフォルダに分けて 1 つの ZIP にする。1 枚ずつ書き足すので、枚数が多くても全部を一度にメモリに広げない */
+export async function zipOf(items: ZipItem[]): Promise<Blob> {
+  const out: Blob[] = [];
+  let err: Error | null = null;
+  const zip = new Zip((e, chunk) => {
+    if (e) err = e;
+    else out.push(new Blob([chunk as Uint8Array<ArrayBuffer>]));
+  });
+  const used = new Set<string>();
+  for (const x of items) {
+    const dir = safeName(x.dir.normalize('NFC')), base = x.name.normalize('NFC');
+    let name = `${dir}/${base}`;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${dir}/${base.replace(/(\.[^.]*)?$/, (e) => ` (${n})${e}`)}`;
+    used.add(name.toLowerCase());
+    const f = new ZipPassThrough(name);
+    zip.add(f);
+    f.push(new Uint8Array(await x.blob.arrayBuffer()), true);
+    if (err) throw err;
+  }
+  zip.end();
+  if (err) throw err;
+  return new Blob(out, { type: 'application/zip' });
 }
