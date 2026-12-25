@@ -91,8 +91,8 @@ export function proposer(start: Doc) {
           await navigator.share({ text: t });
         } catch (e) {
           if (!live() || talk.wait !== mine) return;
-          // 閉じただけか、動かしたあとに閉じたかは区別できないので、待ち画面のままにする
-          if ((e as Error).name === 'AbortError') return say(`共有メニューを閉じました。${SHORTCUT} を選んでいないときは「もう一度頼む」を押してください`);
+          // iPad は、ショートカットを選んだときも「閉じた」と返す。区別できないので、何も言わずに待つ
+          if ((e as Error).name === 'AbortError') return;
           console.error(e);
           talk.wait = null;
           draw();
@@ -125,7 +125,7 @@ export function proposer(start: Doc) {
           t = await navigator.clipboard.readText();
         } catch {
           $<HTMLDetailsElement>('.pt-hand').open = true;
-          return say('自動で読めませんでした。下の欄に貼ってください', true);
+          return say('返事を読めませんでした。もう一度「返事を受け取る」を押し、続けて出る「ペースト」を押してください。だめなときは、下の欄に貼ってください', true);
         }
         if (live()) take(t);
       };
@@ -163,7 +163,7 @@ export function proposer(start: Doc) {
       const waiting = () => `<section class="pt-wait"><b>返事を待っています</b><span class="pt-time" role="timer"></span><small>頼んでからの時間</small>
           <p class="mn-p" data-hint></p>
           <button class="mn-btn pri" data-take>返事を受け取る</button>
-          <div class="mn-2"><button class="mn-btn" data-resend>もう一度頼む</button><button class="mn-btn" data-stop>依頼に戻る</button></div></section>`;
+          <div class="mn-2"><button class="mn-btn" data-resend>もう一度頼む</button><button class="mn-btn" data-stop>依頼に戻る</button></div>${talk.wait?.jump ? '' : `<small>${SHORTCUT} を選ばずに閉じたときは「もう一度頼む」</small>`}</section>`;
       let timer = 0, slow = false;
       const tick = () => {
         const e = box.querySelector('.pt-time');
@@ -173,7 +173,7 @@ export function proposer(start: Doc) {
         const now = ms >= SLOW, hint = $('[data-hint]');
         if (hint.textContent && now === slow) return;
         slow = now;
-        hint.textContent = slow ? '時間がかかっています。エラーや確認が出ていないか見てください。返事がないときは、もう一度頼むか、下の「うまくいかないとき」から手で貼れます。' : `${talk.wait.jump ? '返事ができたら、このアプリに戻って' : `共有メニューで「${SHORTCUT}」を選んでください。返事ができたら、`}「返事を受け取る」を押してください。1 分ほどかかることがあります。`;
+        hint.textContent = slow ? '時間がかかっています。エラーや確認が出ていないか見てください。返事がないときは、もう一度頼むか、下の「うまくいかないとき」から手で貼れます。' : `${talk.wait.jump ? '返事ができたら、このアプリに戻って' : `共有メニューで「${SHORTCUT}」を選んでください。返事ができたら、`}「返事を受け取る」と、続けて出る「ペースト」を押してください。`;
       };
       const draw = () => {
         const r = talk.replies[talk.i];
