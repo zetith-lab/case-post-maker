@@ -1,0 +1,102 @@
+/* ボタン・切り替え・入力などの部品の決まり（全部のモードで同じ）。色は style.css の変数を使う。
+   画面ごとの css はあとから読み込まれるので、html body を付けて、ここの決まりが勝つようにしている
+
+   主＝金の塗り／副＝細い線だけ／文字＝塗りも線もなし／選択＝少し明るい面＋白い字／入力＝暗い面＋細い線
+   高さは 48・44・40・36、角は 12 と 8 を基本にする */
+:root { --edge: rgba(241, 238, 232, .2); --lift: #4a4e57; }
+
+/* 主ボタン：上の縁をわずかに明るく、押せないときは金を薄く */
+html body :is(.btn:not(.ghost):not(.done), .as .go, .mn .mn-btn.pri, .mn .mn-ok) { min-height: 48px; border-radius: 12px; font-size: 16px; font-weight: 700; letter-spacing: .02em; background: var(--ac); color: var(--ac-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 1px 2px rgba(0, 0, 0, .4); }
+html body :is(.btn:not(.ghost), .as .go, .mn .mn-btn.pri, .mn .mn-ok):disabled { background: rgba(229, 181, 103, .16); color: rgba(229, 181, 103, .55); box-shadow: none; opacity: 1; }
+html body .mn .mn-ok.mn-ok.mn-ok { min-height: 44px; height: 44px; font-size: 15px; }
+
+/* 副ボタン：塗らずに線だけ */
+html body :is(.btn.ghost, .as .sub, .mn .mn-btn:not(.pri)) { min-height: 44px; border-radius: 12px; font-size: 15px; font-weight: 600; background: none; color: var(--fg); box-shadow: inset 0 0 0 1px var(--edge); }
+html body .btn.ghost { min-height: 48px; }
+html body .btn.small { min-height: 36px; border-radius: 8px; font-size: 14px; }
+/* 文字ボタン */
+html body .as .ln { font-weight: 600; font-size: 15px; }
+
+/* 切り替え：選んだものは、白い塗りではなく一段明るい面 */
+html body :is(.seg, .as .segs, .mn-seg) { padding: 3px; gap: 2px; border-radius: 12px; background: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px rgba(241, 238, 232, .09); }
+html body :is(.seg button, .as .segs button, .mn .mn-seg button) { min-height: 36px; border-radius: 9px; font-size: 14px; font-weight: 500; color: var(--mu); }
+html body :is(.seg button.on, .as .segs button.on, .mn .mn-seg button.on, .mn .mn-seg button[aria-pressed="true"]) { background: var(--lift); color: var(--fg); font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08); }
+
+/* 選択肢 */
+html body .chip { min-height: 36px; border-radius: 8px; padding: 0 14px; background: none; box-shadow: inset 0 0 0 1px var(--edge); }
+html body .chip.on { background: var(--lift); color: var(--fg); font-weight: 700; box-shadow: inset 0 0 0 1px rgba(241, 238, 232, .5); }
+html body .chip.on small { color: var(--mu); }
+html body .mn .mn-sizes button { background: none; border-radius: 12px; padding: 12px 2px 10px; box-shadow: inset 0 0 0 1px var(--edge); }
+html body .mn .mn-sizes button.on { background: rgba(229, 181, 103, .1); box-shadow: inset 0 0 0 1.5px var(--ac); }
+
+/* 入力 */
+html body :is(input:not([type]), input[type=text], input[type=password], textarea:not(.mn-ta), select, .mn input[type=text], input[type=password], .mn input[type=number], .mn textarea:not(.mn-ta), .mn select, .as .find) { border-radius: 8px; }
+html body :is(input:not([type]), input[type=text], input[type=password], input[type=number], textarea:not(.mn-ta), select) { border-color: transparent; background-color: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px var(--edge); }
+html body :is(input:not([type]), input[type=text], input[type=password], input[type=number], textarea:not(.mn-ta), select):focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--ac); }
+/* 枠を持つ箱の中の入力・カードの題は、二重に囲まない */
+html body :is(.as .find input, .post-h select) { background-color: transparent; box-shadow: none; }
+html body .as .find { border-radius: 12px; min-height: 52px; }
+
+/* つまみ */
+html body input[type=range] { -webkit-appearance: none; appearance: none; height: 32px; background: linear-gradient(var(--lift), var(--lift)) center / 100% 4px no-repeat; border-radius: 2px; }
+html body input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--fg); box-shadow: 0 1px 4px rgba(0, 0, 0, .55); }
+
+/* 入・切と、選んだ印 */
+html body :is(.as .on > .tick, .as .tick.on, .as .sv-grid .on > .tick) { background: var(--ac); color: var(--ac-ink); }
+html body .as .tick { box-shadow: inset 0 0 0 1.5px var(--edge); }
+html body .as .on > .tick { box-shadow: none; }
+
+/* アイコンのボタン：角と大きさをそろえる */
+html body :is(.as .ic, .mn .mn-ib:not(.xs):not(.s)) { border-radius: 12px; }
+html body .mn .mn-rail button { min-height: 58px; font-weight: 500; }
+html body .mn .mn-rail button.on { background: rgba(229, 181, 103, .12); }
+html body .mn-rail span { font-size: 13px; }
+
+/* 同じ画面に金のボタンが並ばないように、カードの「調整」は線に */
+html body .pill { height: 40px; border-radius: 8px; background: none; color: var(--fg); box-shadow: inset 0 0 0 1px var(--edge); font-weight: 600; }
+html body .pill svg { color: var(--ac); }
+html body .ib.sm.lab { background: none; border-radius: 8px; box-shadow: none; color: var(--mu); padding: 0 8px; }
+html body .post-h select { border-radius: 8px; background-color: transparent; padding-left: 4px; padding-right: 30px; min-width: 150px; }
+html body .post-f { padding: 8px; }
+
+/* 編集の小さなボタン */
+html body .mn .mn-chip { min-height: 40px; border-radius: 8px; background: none; box-shadow: inset 0 0 0 1px var(--edge); font-size: 14px; }
+html body .mn .mn-chip.on { background: var(--lift); color: var(--fg); }
+
+/* 目的のカード・開く行 */
+html body .make { border-radius: 12px; box-shadow: none; }
+html body .make.on { background: rgba(229, 181, 103, .1); }
+html body :is(.more, .ed-more) > summary { background: none; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--edge); min-height: 48px; }
+html body .more > summary { padding: 8px 14px; line-height: 1.4; }
+
+/* 狭い画面 */
+@media (max-width: 700px) {
+  html body .mn-rail span { font-size: 12px; }
+  html body .mn .mn-ok.mn-ok.mn-ok { height: 40px; min-height: 40px; font-size: 14px; padding: 0 12px; letter-spacing: 0; }
+}
+
+/* シンプルの調整画面 */
+html body .ed .ed-ok { height: 44px; border-radius: 12px; padding: 0 16px 0 12px; font-size: 15px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 1px 2px rgba(0, 0, 0, .4); }
+html body .ed :is(.ed-sub, .ed-chip) { background: none; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--edge); }
+html body .ed .ed-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--ac); }
+html body .ed :is(.ed-sub.on, .ed-chip.on) { background: var(--lift); color: var(--fg) !important; box-shadow: inset 0 0 0 1px rgba(241, 238, 232, .5); }
+html body .ed .ed-sub > span { font-size: 12px; }
+
+/* 小さなアイコンのボタン・入切 */
+html body .ib.sm:not(.lab) { background: none; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--edge); }
+html body :is(.ib.sm, .cmp).on { background: var(--lift); color: var(--fg); }
+html body .m-switch:not([aria-checked="true"]) { background: var(--lift); }
+html body .tg:not([aria-checked="true"]) i { background: var(--lift); box-shadow: none; }
+html body .tg:not([aria-checked="true"]) i::after { background: var(--fg); }
+
+/* 仕上げの、写真の下に並ぶ小さな「調整」 */
+html body .pill.sm { height: 34px; }
+
+/* カスタムの css は決まりが細かいので、同じ見た目を強めに書いておく */
+html body .mn.mn.mn.mn :is(input[type=text], input[type=number], textarea:not(.mn-ta), select) { background-color: rgba(0, 0, 0, .28); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--edge); }
+html body .mn.mn.mn.mn :is(input[type=text], input[type=number], textarea:not(.mn-ta), select):focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--ac); }
+html body .mn.mn.mn .mn-seg button[aria-pressed="true"] { background: var(--lift); color: var(--fg); font-weight: 700; }
+
+/* 並んだ小さなボタン（宣材・調整・文章の頼み方・直し忘れ） */
+html body .as .ch button:not(.m-switch), html body .mn .pt-q button, html body .mn .rv-gaps button { background: none; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--edge); }
+html body .as .ch button.on:not(.m-switch) { background: var(--lift); color: var(--fg); box-shadow: inset 0 0 0 1px rgba(241, 238, 232, .5); }

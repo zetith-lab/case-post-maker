@@ -519,7 +519,7 @@ input[type="range"] { width: 100%; accent-color: var(--ac); }
   .fintabs { display: none; }
   .fin-r .chip:not(.on), .fin-r .logo, .fin-r .txt { background: var(--sf2); }
   .fin-r .txt { background: rgba(0,0,0,.18); }
-  .finpv canvas { max-height: calc(100vh - 260px); }
+  .finpv canvas { max-height: calc(100vh - 284px); }
   .sheet-r .card { background: var(--sf); }
 }
 #app[data-screen="suggest"] .foot .btn, #app[data-screen="single"] .foot .btn, #app[data-screen="finish"] .foot .btn { max-width: 520px; justify-self: center; width: 100%; }

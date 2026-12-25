@@ -4,6 +4,7 @@
  * 書き出しのあとは、同じ患者のまま「目的」に戻って続けて作れる。
  */
 import './style.css';
+import './ui/parts.css';
 import { analyze, loadModels, rotated, uprightRotation } from './detect';
 import { ANGLES, ANGLE_LABEL, SKIP_LABEL, boardPenalty, classify, framePenalty, hasBoard, makePairs, poseDistance, shotLabel, wholeFace, type Angle, type Shot } from './classify';
 import { PART_LABEL, newSide, type Layout, type PairState, type Part, type Side } from './render';
