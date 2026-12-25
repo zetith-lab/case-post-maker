@@ -12,15 +12,18 @@ import type { Doc } from '../doc/types';
 import { esc, h, ic, sheet } from '../manual/dom';
 import { toast } from '../ui/motion';
 import { info, TODO } from './post';
-import { applyPlan, caseText, DEFAULT_GUIDE, findPlaces, GUIDE_FILE, message, parse, personal, type Ask, type Places, type Reply, progressOf, risky, SHORTCUT, shortcutUrl } from './post-text';
+import { applyPlan, asText, caseText, DEFAULT_GUIDE, findPlaces, GUIDE_FILE, message, parse, personal, type Ask, type Notes, type Places, type Reply, progressOf, risky, SHORTCUT, shortcutUrl } from './post-text';
 import { afterRounds, S } from './state';
 import './propose.css';
 
-interface Talk { path: string; ask: Ask; replies: Reply[]; i: number; fix: string; wait: { at: number; again: boolean; jump: boolean } | null }
+/** draft：表紙に入れる見出し（改行つき）と説明行。案を選ぶとここに入り、手でも直せる */
+interface Talk { path: string; ask: Ask; draft: { title: string; lead: string }; replies: Reply[]; i: number; fix: string; wait: { at: number; again: boolean; jump: boolean } | null }
 /** これだけ待っても返事を受け取っていなければ、頼み直しと手での貼り付けを勧める */
 const SLOW = 120_000;
 /** 同じ患者を開き直したときに続きから使えるように、最後の 1 人ぶんだけ覚える */
 let kept: Talk | null = null;
+/** 見出しを「／」区切りにそろえる */
+const flat = (t: string) => t.split(/[／\n]/).map((x) => x.trim()).filter(Boolean).join('／');
 /** 院の決まり。null = まだ読んでいない */
 let guide: string | null = null;
 
@@ -28,7 +31,7 @@ function newTalk(): Talk {
   const p = S.patient;
   const names = info(p).names;
   return {
-    path: p?.path ?? '', replies: [], i: 0, fix: '', wait: null,
+    path: p?.path ?? '', draft: { title: '', lead: '' }, replies: [], i: 0, fix: '', wait: null,
     ask: { procedures: names === TODO.proc ? '' : names, progress: progressOf(afterRounds().pop()?.r.label ?? ''), sex: '女性', scope: p?.fullFace ? '全顔モニター' : '部分モニター', revision: /他院/.test(p?.procedures ?? ''), concern: '', comment: '', english: false },
   };
 }
@@ -72,10 +75,12 @@ export function proposer(start: Doc) {
         if (!a.procedures.trim()) return say('術式を入力してください', true), null;
         if (!a.concern.trim() && !a.comment.trim()) return say('悩みか一言コメントを入力してください', true), null;
         if (again && !talk.fix.trim()) return say('直してほしいことを入力してください', true), null;
-        const why = personal([a.procedures, a.progress, a.concern, a.comment, again ? talk.fix : ''].join('\n'), S.patient);
-        if (why) return say(`送っていません。${why}`, true), null;
         const now = talk.replies[talk.i];
-        return message(rules ?? DEFAULT_GUIDE, caseText(a), again && now ? { raw: now.raw, fix: talk.fix } : undefined);
+        const last = again && now ? (now.edited ? asText(now) : now.raw) : '';
+        // 先生が直した返事には名前が入ることがあるので、それも確かめる
+        const why = personal([a.procedures, a.progress, a.concern, a.comment, again ? talk.fix : '', now?.edited ? last : ''].join('\n'), S.patient);
+        if (why) return say(`送っていません。${why}`, true), null;
+        return message(rules ?? DEFAULT_GUIDE, caseText(a), last ? { raw: last, fix: talk.fix } : undefined);
       };
       /** jump = 共有メニューを使わず、ショートカットの画面に移って動かす */
       const send = async (again: boolean, jump = !navigator.share) => {
@@ -129,14 +134,16 @@ export function proposer(start: Doc) {
         }
         if (live()) take(t);
       };
-      const put = (k: number) => {
-        const r = talk.replies[talk.i];
-        const x = applyPlan(doc.get(), places, r.plans[k], r.notes);
-        if (x.missing.includes('title')) return say('表紙の見出しが見つかりません。消した場合は、「取り消す」で戻してから選んでください', true);
+      const put = () => {
+        const title = flat(talk.draft.title), n = title.split('／').length;
+        if (!title) return say('見出しを選ぶか、入力してください', true);
+        if (n > 3) return say('見出しは 3 行までにしてください', true);
+        const x = applyPlan(doc.get(), places, { title, lead: talk.draft.lead.trim() }, talk.replies[talk.i]?.notes ?? { pre: '', post1: '', post2: '' });
+        if (x.missing.includes('title')) return say('表紙の見出しが見つかりません。消した場合は、「取り消す」で戻してから入れてください', true);
         places = x.places;
         doc.set(x.doc);
         s.close();
-        toast(x.missing.length ? '入れました。消した欄には入れていません' : x.kept.length ? '表紙に入れました。書きかえてある説明はそのままです' : '表紙と説明に入れました');
+        toast(x.missing.length ? '入れました。消した欄には入れていません' : x.kept.length ? '表紙に入れました。書きかえてある説明はそのままです' : talk.replies.length ? '表紙と説明に入れました' : '表紙に入れました');
       };
 
       const field = (k: 'procedures' | 'progress' | 'concern' | 'comment', label: string, hint = '', rows = 0) =>
@@ -147,14 +154,34 @@ export function proposer(start: Doc) {
         const w = risky(t);
         return w.length ? `<small class="pt-w">避けたい表現：${esc(w.join('、'))}</small>` : '';
       };
-      const result = (r: Reply) => {
-        const notes = [r.notes.pre, r.notes.post1, r.notes.post2].filter(Boolean);
-        return `<section class="pt-out"><div class="pt-h"><b>提案</b>${talk.replies.length > 1 ? `<span class="pt-n"><button class="mn-ib" data-go="-1" aria-label="前の提案" ${talk.i ? '' : 'disabled'}>‹</button>${talk.i + 1} / ${talk.replies.length}<button class="mn-ib" data-go="1" aria-label="次の提案" ${talk.i < talk.replies.length - 1 ? '' : 'disabled'}>›</button></span>` : ''}</div>
-          ${r.plans.map((x, k) => `<div class="pt-c"><div><b>${esc(x.title).replace(/\s*／\s*/g, '<br>')}</b>${x.lead ? `<p>${esc(x.lead)}</p>` : ''}${warn(`${x.title}\n${x.lead}`)}</div><button class="mn-btn" data-put="${k}">この案を入れる</button></div>`).join('')}
-          ${notes.length ? `<p class="pt-notes">2 ページ目の説明：${esc(notes.join(' ／ '))}</p>${warn(notes.join('\n'))}` : ''}
-          ${r.caption ? `<div class="pt-h"><b>キャプション</b><button class="mn-btn" data-cap>${ic('copy', 18)}コピー</button></div><div class="pt-cap">${esc(r.caption)}</div>${warn(r.caption)}` : ''}
-          <div class="pt-f"><span>直してほしいこと</span><div class="pt-q">${['もう少しやわらかく', '短く', '別の方向の案を'].map((t) => `<button data-q="${t}">${t}</button>`).join('')}</div><textarea data-fix rows="2" aria-label="直してほしいこと" placeholder="例：案2の見出しを、もう少し上品に">${esc(talk.fix)}</textarea></div>
+      const option = (k: 'title' | 'lead', v: string, label: string) => {
+        const on = flat(talk.draft[k]) === flat(v);
+        return `<button class="pt-o ${on ? 'on' : ''}" data-o="${k}" data-v="${esc(v)}" aria-pressed="${on}"><small>${label}</small><b>${v ? esc(v).replace(/\s*／\s*/g, '<br>') : 'なし'}</b>${v ? warn(v) : ''}</button>`;
+      };
+      /** 案を選ぶ・入れる前に直すところ。返事がなくても、自分で入力して使える */
+      const editor = (r?: Reply) => `<section class="pt-out">
+          ${r ? `<div class="pt-h"><b>見出し</b>${talk.replies.length > 1 ? `<span class="pt-n"><button class="mn-ib" data-go="-1" aria-label="前の提案" ${talk.i ? '' : 'disabled'}>‹</button>${talk.i + 1} / ${talk.replies.length}<button class="mn-ib" data-go="1" aria-label="次の提案" ${talk.i < talk.replies.length - 1 ? '' : 'disabled'}>›</button></span>` : ''}</div>
+          <div class="pt-os">${r.titles.map((x) => option('title', x, `${flat(x).split('／').length} 行`)).join('')}</div>
+          ${r.leads.length ? `<div class="pt-h"><b>説明行</b></div><div class="pt-os">${r.leads.map((x, i) => option('lead', x, `案 ${i + 1}`)).join('')}${option('lead', '', '付けない')}</div>` : ''}` : ''}
+          <div class="pt-e"><div class="pt-h"><b>${r ? '表紙に入れる文字' : '自分で入力する'}</b></div>
+            <label class="pt-f"><span>見出し（改行すると 2 行。「」で囲んだ言葉は太字）</span><textarea data-e="title" rows="2" placeholder="例：小さな変化でも&#10;洗練された印象へ">${esc(talk.draft.title)}</textarea></label>
+            <label class="pt-f"><span>説明行（なくてもよい）</span><input data-e="lead" value="${esc(talk.draft.lead)}" placeholder="例：今ある鼻筋を活かして、鼻先を整える"></label>
+            <div data-w>${warn(`${talk.draft.title}\n${talk.draft.lead}`)}</div>
+            <button class="mn-btn pri" data-put>${r ? '表紙と説明に入れる' : '表紙に入れる'}</button></div></section>`;
+      const result = (r: Reply) => `<section class="pt-out">
+          <div class="pt-h"><b>2 ページ目の説明</b></div>
+          <div class="pt-3">${([['pre', '術前'], ['post1', '変化'], ['post2', '工夫']] as [keyof Notes, string][]).map(([k, l]) => `<label class="pt-f"><span>${l}</span><input data-n="${k}" value="${esc(r.notes[k])}"></label>`).join('')}</div>${warn(Object.values(r.notes).join('\n'))}
+          ${r.caption ? `<div class="pt-h"><b>キャプション</b><button class="mn-btn" data-cap>${ic('copy', 18)}コピー</button></div><textarea class="pt-cap" data-c rows="10" aria-label="キャプション">${esc(r.caption)}</textarea>${warn(r.caption)}` : ''}
+          <div class="pt-f"><span>直してほしいこと</span><div class="pt-q">${['もう少しやわらかく', '短く', '別の方向の案を'].map((t) => `<button data-q="${t}">${t}</button>`).join('')}</div><textarea data-fix rows="2" aria-label="直してほしいこと" placeholder="例：2行の見出しを、もう少し上品に">${esc(talk.fix)}</textarea></div>
           <button class="mn-btn" data-again>再提案してもらう</button></section>`;
+      /** 選んだ案の印と、避けたい表現だけを描き直す（入力中の欄は触らない） */
+      const mark = () => {
+        box.querySelectorAll<HTMLElement>('[data-o]').forEach((x) => {
+          const on = flat(talk.draft[x.dataset.o as 'title']) === flat(x.dataset.v!);
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-pressed', String(on));
+        });
+        $('[data-w]').innerHTML = warn(`${talk.draft.title}\n${talk.draft.lead}`);
       };
       /**
        * 待ち画面。アプリから分かるのは押してからの時間だけなので、進み具合に見える表示はしない。
@@ -181,13 +208,13 @@ export function proposer(start: Doc) {
         const a = talk.ask;
         box.innerHTML = `
           <p class="pt-say" role="status" hidden></p>
-          ${talk.wait ? waiting() : `${r ? result(r) : ''}
+          ${talk.wait ? waiting() : `${r ? editor(r) + result(r) : ''}
           <details class="pt-ask" ${r ? '' : 'open'}><summary>依頼の内容</summary>
             ${field('concern', '悩み', '例：鼻先の丸みと小鼻の広がり', 2)}${field('comment', '一言コメント', '例：お顔に溶け込む自然な鼻先に', 2)}
             <div class="pt-2">${field('procedures', '術式')}${field('progress', '経過', '例：術後1ヶ月')}</div>
             <div class="pt-2">${seg('sex', '性別', [['女性', '女性'], ['男性', '男性']])}${seg('scope', 'モニター', [['全顔モニター', '全顔'], ['部分モニター', '部分']])}${seg('revision', '他院修正', [['false', '他院修正なし'], ['true', 'あり']])}${seg('english', '英訳', [['false', '英訳なし'], ['true', 'あり']])}</div>
             <button class="mn-btn pri" data-send>ChatGPT に提案してもらう</button>
-          </details>`}
+          </details>${r ? '' : editor()}`}
           <p class="mn-p"><small>ChatGPT に送るのは文字だけです。写真・氏名・カルテ番号は送りません。表現は最後に確認してください。</small></p>
           <details class="pt-hand"><summary>うまくいかないとき・初めて使うとき</summary>
             <p class="mn-p">この端末の「ショートカット」に、名前が <b>${SHORTCUT}</b> のものが必要です。中身は次の順です。</p>
@@ -235,6 +262,12 @@ export function proposer(start: Doc) {
         const t = e.target as HTMLTextAreaElement;
         if (t.dataset.k) talk.ask[t.dataset.k as 'concern'] = t.value;
         else if ('fix' in t.dataset) talk.fix = t.value;
+        else if (t.dataset.e) (talk.draft[t.dataset.e as 'title'] = t.value), mark();
+        else {
+          const r = talk.replies[talk.i];
+          if (t.dataset.n) (r.notes[t.dataset.n as 'pre'] = t.value.trim()), (r.edited = true);
+          else if ('c' in t.dataset) (r.caption = t.value), (r.edited = true);
+        }
       });
       box.addEventListener('toggle', (e) => (e.target as HTMLElement).matches('.pt-rule[open]') && void loading.then(() => live() && ruleForm()), true);
       box.addEventListener('click', (e) => {
@@ -249,7 +282,12 @@ export function proposer(start: Doc) {
           talk.fix = [talk.fix.trim(), d.q].filter(Boolean).join('。');
           $<HTMLTextAreaElement>('[data-fix]').value = talk.fix;
         } else if (d.go) (talk.i += +d.go), draw();
-        else if (d.put) put(+d.put);
+        else if (d.o) {
+          const k = d.o as 'title';
+          talk.draft[k] = d.v!.replace(/\s*／\s*/g, '\n');
+          $<HTMLInputElement>(`[data-e="${k}"]`).value = talk.draft[k];
+          mark();
+        } else if ('put' in d) put();
         else if ('send' in d) void send(false);
         else if ('again' in d) void send(true);
         else if ('take' in d) void receive();

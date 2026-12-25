@@ -18,18 +18,22 @@
 .pt-n { display: inline-flex; align-items: center; color: var(--m-mu); }
 .pt-n button { font-size: 22px; }
 .mn .pt-n button:disabled { opacity: .3; }
-.pt-c { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border-radius: 14px; background: var(--m-bg); }
-.pt-c > div { min-width: 0; overflow-wrap: anywhere; }
-.pt-c b { font-size: 19px; line-height: 1.4; }
-.pt-c p, .pt-notes { margin: 4px 0 0; line-height: 1.6; }
+.pt-os { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mn .pt-o { display: flex; flex-direction: column; gap: 4px; min-height: 64px; padding: 12px 14px; border-radius: 14px; border: 2px solid transparent; background: var(--m-bg); text-align: left; overflow-wrap: anywhere; }
+.mn .pt-o.on { border-color: var(--m-ac); }
+.pt-o > small:first-child { color: var(--m-mu); }
+.pt-o b { font-size: 17px; line-height: 1.45; }
+.pt-e { display: grid; gap: 10px; padding: 6px 14px 14px; border-radius: 14px; background: var(--m-sf2); }
+.mn .pt .pt-e :is(input, textarea) { background: var(--m-bg); }
+.pt-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .mn .pt-w { display: block; margin-top: 4px; color: #ffb27a; }
-.pt-cap { padding: 14px; border-radius: 14px; background: var(--m-bg); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; max-height: 320px; overflow-y: auto; }
+.mn .pt-cap { line-height: 1.7; resize: vertical; }
 .pt-q { display: flex; flex-wrap: wrap; gap: 8px; }
 .mn .pt-q button { min-height: 44px; padding: 0 14px; border-radius: 22px; background: var(--m-sf2); }
-@media (max-width: 480px) { .pt-c { flex-direction: column; align-items: stretch; } }
+@media (max-width: 480px) { .pt-os, .pt-3 { grid-template-columns: 1fr; } }
 /* 開いた箱の中は grid の gap が効かないので、余白で空ける */
 .pt details > * + *, .pt [data-rule] > * { margin-top: 12px; }
-.mn .pt :is([data-send], [data-again], [data-copy], [data-jump], [data-split], [data-keep]) { width: 100%; }
+.mn .pt :is([data-put], [data-send], [data-again], [data-copy], [data-jump], [data-split], [data-keep]) { width: 100%; }
 /* 待ち画面 */
 .pt-wait { display: grid; justify-items: center; gap: 4px; padding: 20px 14px 14px; border-radius: 14px; background: var(--m-bg); text-align: center; }
 .pt-wait > b { font-size: 17px; }

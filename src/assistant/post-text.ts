@@ -15,7 +15,9 @@ export interface Ask {
   procedures: string; progress: string; sex: '女性' | '男性'; scope: '全顔モニター' | '部分モニター'; revision: boolean; concern: string; comment: string; english: boolean;
 }
 export interface Plan { title: string; lead: string }
-export interface Reply { raw: string; plans: Plan[]; notes: { pre: string; post1: string; post2: string }; caption: string }
+export interface Notes { pre: string; post1: string; post2: string }
+/** titles：見出し（改行は「／」）。leads：どの見出しとも組み合わせられる説明行。edited：先生が画面で直した */
+export interface Reply { raw: string; titles: string[]; leads: string[]; notes: Notes; caption: string; edited?: boolean }
 
 /** 院の決まりを Dropbox に置いていないときに使う、一般的な決まり */
 export const DEFAULT_GUIDE = `あなたは美容クリニックの症例投稿の文章を作るアシスタントです。
@@ -25,22 +27,22 @@ export const DEFAULT_GUIDE = `あなたは美容クリニックの症例投稿�
 const FORMAT = `# 守ること
 ・依頼に書かれた事実だけを使い、効果や満足度を作らない
 ・価格・リスク・副作用、患者様の氏名や年齢は書かない
-・案は 3 つ。言い方の方向を変える
+・見出しと説明行は、案ごとに言い方の方向を変える
+・見出しと説明行は別々に選んで組み合わせるので、どれを合わせても意味が通り、同じ言葉が重ならないようにする
 ・見出しに術式名を並べない（術式はアプリが別の行に入れる）
 
 # 答え方
 次の形だけで答える。前置き、説明、飾りの記号は付けない。
-[案1]
-見出し：1行か2行。1行は全角12文字以内で、改行は「／」で書く。「きっかけや手段で／変化や印象へ」の流れが基本。例：小さな変化でも／洗練された印象へ
-説明行：見出しが1行の案にだけ、全角20文字以内で施術の工夫を書く。2行の案は「なし」と書く。例：今ある鼻筋を活かして、鼻先を整える
-[案2]
-見出し：
-説明行：
-[案3]
-見出し：
-説明行：
-・3案のうち2案は見出しを2行、1案は見出し1行と説明行にする
+[見出し]
+1行A：全角12文字以内。例：鼻整形で中顔面すっきり
+1行B：
+2行A：2行で、改行は「／」で書く。1行は全角12文字以内。「きっかけや手段で／変化や印象へ」の流れが基本。例：小さな変化でも／洗練された印象へ
+2行B：
 ・目立たせたい言葉があれば、見出しの中の1か所（2〜6文字）だけを「」で囲む。なくてもよい
+[説明行]
+A：見出しの下に小さく入れる一文。全角20文字以内で施術の工夫を書く。例：今ある鼻筋を活かして、鼻先を整える
+B：
+C：
 [説明]
 術前：術前の気になる点を全角9文字以内
 変化：変化したところを全角9文字以内
@@ -86,17 +88,33 @@ export function personal(text: string, p: Patient | null): string | null {
   return m ? `「${m}」は名前ではありませんか` : null;
 }
 
-/** 返事を分ける。「案」が 1 つもなければ null */
+/** 「1行A：〇〇」の並びを分ける。目印のない行は、前の案の 2 行目とみなす */
+function options(s = ''): string[] {
+  const out: string[] = [];
+  let named = false;
+  for (const x of s.split('\n').map((v) => v.replace(/^[ \t・*-]+/, '').trim()).filter(Boolean)) {
+    const m = x.match(/^(?:[1-3１-３]\s*行\s*[A-DＡ-Ｄ1-4１-４]?|案?\s*[A-DＡ-Ｄ1-4１-４])\s*[：:.．)）]\s*(.*)$/);
+    if (m) (named = true), out.push(m[1]);
+    else if (named) out[out.length - 1] = [out[out.length - 1], x].filter(Boolean).join('／');
+    else out.push(x);
+  }
+  return [...new Set(out.map((x) => x.replace(/^[「『]([^「」『』]*)[」』]$/, '$1').replace(/^[（(]?(なし|無し)[)）]?[。.]?$/, '').trim()).filter(Boolean))];
+}
+/** 先生が画面で直した返事を、答え方の形に戻す（再提案に付ける） */
+export const asText = (r: Reply): string =>
+  [`[見出し]`, ...r.titles, '[説明行]', ...r.leads, '[説明]', `術前：${r.notes.pre}`, `変化：${r.notes.post1}`, `工夫：${r.notes.post2}`, '[キャプション]', r.caption].join('\n');
+
+/** 返事を分ける。見出しが 1 つもなければ null */
 export function parse(raw: string): Reply | null {
   const t = raw.replace(/\r/g, '').replace(/\*\*/g, '');
   const part: Record<string, string> = {};
-  const re = /^[ \t#>・-]*[[［【]\s*(案\s*[0-9０-９]+|説明|キャプション)\s*[\]］】][ \t]*/gm;
+  const re = /^[ \t#>・-]*[[［【]\s*(見出し|説明行|説明|キャプション)\s*[\]］】][ \t]*/gm;
   const at = [...t.matchAll(re)];
   at.forEach((m, i) => (part[m[1].normalize('NFKC').replace(/\s/g, '')] ??= t.slice(m.index! + m[0].length, at[i + 1]?.index ?? t.length).trim()));
   const get = (s: string | undefined, k: string) => (s?.match(new RegExp(`^[ \\t・-]*${k}[ \\t]*[：:][ \\t]*(.+)$`, 'm'))?.[1] ?? '').trim().replace(/^[「『]([^「」『』]*)[」』]$/, '$1');
-  const plans = Object.keys(part).filter((k) => k.startsWith('案')).map((k) => ({ title: get(part[k], '見出し'), lead: get(part[k], '(?:説明行|ポイント)').replace(/^[（(]?(なし|無し)[)）]?[。.]?$/, '') })).filter((x) => x.title);
-  if (!plans.length) return null;
-  return { raw: raw.trim(), plans, notes: { pre: get(part['説明'], '術前'), post1: get(part['説明'], '変化'), post2: get(part['説明'], '工夫') }, caption: part['キャプション'] ?? '' };
+  const titles = options(part['見出し']);
+  if (!titles.length) return null;
+  return { raw: raw.trim(), titles, leads: options(part['説明行']), notes: { pre: get(part['説明'], '術前'), post1: get(part['説明'], '変化'), post2: get(part['説明'], '工夫') }, caption: part['キャプション'] ?? '' };
 }
 
 /** 医療広告ガイドラインで避けたい言葉（見落としを減らすための目印。最後は先生が確かめる） */
@@ -127,7 +145,7 @@ export function findPlaces(d: Doc): Places {
  * 案を作品に入れる。見出しと説明行は選んだ案で組み直す。
  * 2 ページ目の説明は、先生が書きかえていたら触らない（ひな形のまま、または前の案のままのときだけ入れる）。
  */
-export function applyPlan(d: Doc, places: Places, plan: Plan, notes: Reply['notes']): { doc: Doc; places: Places; missing: Slot[]; kept: Slot[] } {
+export function applyPlan(d: Doc, places: Places, plan: Plan, notes: Notes): { doc: Doc; places: Places; missing: Slot[]; kept: Slot[] } {
   const want: Record<Slot, string> = { title: plan.title, ...notes };
   const next: Places = { ...places }, kept: Slot[] = [];
   const done = new Set<Slot>();
