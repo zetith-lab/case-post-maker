@@ -20,7 +20,7 @@ const NAVY = '#263c70', WHITE = '#ffffff';
 const SERIF = FONTS[0].css, SANS = FONTS[1].css;
 
 /** まだ書き換えていない文字。書き出す前に知らせる */
-export const TODO = { label: '施術名を入力', catch: '見出しを入力', lead: '施術のポイントを入力', pre: '術前の気になる点', post1: '変化したところ', post2: '工夫したところ', proc: '術式を入力', price: '価格を入力', risk: 'リスクを入力' };
+export const TODO = { label: '施術名を入力', catch: '見出しを入力', pre: '術前の気になる点', post1: '変化したところ', post2: '工夫したところ', proc: '術式を入力', price: '価格を入力', risk: 'リスクを入力' };
 
 /* ---------- 使い回しのページ（この端末だけ。患者の写真は入れない） ---------- */
 export interface FixedPage { src: string; w: number; h: number }
@@ -50,8 +50,6 @@ export function dropFixed(src: string): void {
 export const fixedUrl = (src: string) => idb<string | undefined>('readonly', (s) => s.get(src));
 
 /* ---------- 文字 ---------- */
-/** 表紙の 2 行目・3 行目の、はじめの大きさと、収める高さ */
-export const SIZE = { lead: { size: 48, h: 62 }, sub: { size: 35, h: 48 } };
 const text = (p: Page, init: Partial<TextLayer>) => tight(newLayer('text', p, { align: 'left', color: WHITE, weight: 500, lineHeight: 1.35, font: SANS, ...init }));
 /** 高さに収まるまで文字を小さくする */
 export function fitIn(l: TextLayer, h: number): TextLayer {
@@ -76,36 +74,76 @@ export function info(p: Patient | null): Info {
   return { names: names.join('、') || TODO.proc, short, prices: prices.length ? prices : [`□ ${TODO.proc}　${TODO.price}`], risk: risk.length ? `${risk.join('、')}など` : TODO.risk };
 }
 
-/** 表紙のいちばん上の文字。鼻の施術はまとめて「鼻整形」、ほかは術式名のまま ＋ でつなぐ */
-const coverLabel = (short: string[]) => (short.length ? [...new Set(short.map((n) => (/鼻|貴族|猫/.test(n) ? '鼻整形' : n)))].join('＋') : TODO.label);
+/*
+ * 表紙の決まり（公開済みの表紙 71 枚を数えて決めた）
+ * ・紺の帯は高さ 318。左上に「鼻整形」と短い線、その右に明朝の見出し 1〜2 行、下に太字で術式の行
+ * ・見出しが 1 行のときは、下に細い説明行を足すことがある
+ * ・目立たせるのは見出しの中の 1 語だけ。太いゴシックで少し大きく
+ * ・写真は 2 ページ目の解説と同じ向き。文字は BEFORE / AFTER 3M の大文字
+ */
+const BAND = 318;
+const NOSE = /鼻|貴族|猫/;
+/** 左上の文字。鼻の施術はまとめて「鼻整形」、小鼻だけなら術式名のまま。ほかの部位は ＋ でつなぐ */
+const coverLabel = (short: string[]) => {
+  if (!short.length) return TODO.label;
+  if (short.every((n) => /^(小鼻|鼻翼)/.test(n))) return short.join('＋');
+  return [...new Set(short.map((n) => (NOSE.test(n) ? '鼻整形' : n)))].join('＋');
+};
+/** 術式の行。鼻フルがあれば代表してそれだけ（〇〇鼻フル症例）。なければ鼻の施術を 2 つまで */
+const coverSub = (short: string[]) => {
+  const nose = short.filter((n) => NOSE.test(n));
+  const full = nose.find((n) => n.includes('鼻フル'));
+  if (full) return /鼻フル$/.test(full) && !full.includes('使用した') ? `${full}症例` : full;
+  return (nose.length ? nose : short).slice(0, 2).join('＋') || TODO.proc;
+};
 
-/** 表紙の見出し・3 行目の目印（レイヤーの名前） */
-export const BIG = '表紙の見出し', SUB = '表紙の術式';
+/** 表紙の文字の目印（レイヤーの名前） */
+export const LABEL = '表紙のラベル', BIG = '表紙の見出し', LEAD = '表紙の説明行', SUB = '表紙の術式';
 const pen = document.createElement('canvas').getContext('2d')!;
 const wide = (s: string, size: number, font: string, weight: number) => ((pen.font = `${weight} ${size}px ${font}`), pen.measureText(s).width);
+/** 中心の高さ cy に置く */
+const at = (l: TextLayer, cy: number): TextLayer => ({ ...l, y: cy - l.h / 2 });
+
 /**
- * 表紙の見出し：施術名の右に、「」で囲んだ言葉を大きく（1 文字目は傾けてさらに大きく）、残りを小さめに並べる。
- * 例）「ちゅん」を作る。 入りきらないときは、全体を同じ割合で小さくする
+ * 表紙の見出しと説明行。見出しの「／」は改行、「」で囲んだ 1 語は目立たせる。
+ * 左上の文字が短ければその右に、長ければ（鼻整形＋脂肪吸引など）線の下に置く
  */
-export function bigTitle(p: Page, s: string, x0: number): TextLayer[] {
-  const m = s.match(/^([^「」]*)「([^「」]+)」([^「」]*)$/);
-  const [pre, word, post] = m ? [m[1], m[2], m[3]] : s.length <= 6 ? ['', s, ''] : [s, '', ''];
-  const parts = [
-    { t: pre, size: 60, mid: 97, rot: 0 },
-    { t: [...word][0] ?? '', size: 141, mid: 79, rot: -17 },
-    { t: [...word].slice(1).join(''), size: 83, mid: 89, rot: 0 },
-    { t: post, size: 60, mid: 97, rot: 0 },
-  ].filter((x) => x.t);
-  const w = parts.map((x) => wide(x.t, x.size, SERIF, 500));
-  const k = Math.min(1, (W - 20 - x0) / w.reduce((a, b) => a + b, 0));
-  let x = x0;
-  return parts.map((a, i) => {
-    // 箱は少し広めにして、端末ごとの字幅の違いで折り返さないようにする
-    const box = w[i] * k + 12;
-    const l = text(p, { name: BIG, text: a.t, font: SERIF, x: x - 6, w: box, size: Math.round(a.size * k), align: 'center', rot: a.rot, lineHeight: 1.2 });
-    x += w[i] * k;
-    return { ...l, y: a.mid - l.h / 2 };
+export function coverText(p: Page, title: string, lead = ''): { big: TextLayer[]; lead: TextLayer | null } {
+  const lb = p.layers.find((l) => l.kind === 'text' && l.name === LABEL);
+  const right = lb ? lb.x + lb.w : 0;
+  const long = right > 340;
+  const lines = title.split(/\s*[／\n]\s*/).filter(Boolean).slice(0, 3);
+  const n = lines.length, rows = n + (lead ? 1 : 0);
+  // 行ごとの中心の高さと、見出しの大きさの上限
+  const [ys, max] = long
+    ? rows === 1 ? [[198], 72] : rows === 2 ? [[168, 228], 50] : [[156, 196, 236], 34]
+    : rows === 1 ? [[186], 78] : rows === 2 ? [lead ? [84, 190] : [78, 182], 76] : [[52, 132, 212], 60];
+  const x0 = long || rows === 1 ? 60 : Math.max(right + 14, 250), x1 = W - 16;
+  const cx = (x0 + x1) / 2;
+  const runs = lines.map((t) => {
+    const m = t.match(/^([^「」]*)「([^「」]+)」([^「」]*)$/);
+    return m ? [{ t: m[1], hot: false }, { t: m[2], hot: true }, { t: m[3], hot: false }].filter((x) => x.t) : [{ t, hot: false }];
   });
+  const w = (x: { t: string; hot: boolean }, size: number) => (x.hot ? wide(x.t, size * 1.1, SANS, 700) : wide(x.t, size, SERIF, 500));
+  const sum = (a: (typeof runs)[number], size: number) => a.reduce((v, x) => v + w(x, size), 0);
+  let size = max;
+  while (size > 24 && runs.some((a) => sum(a, size) > x1 - x0)) size--;
+  const big = runs.flatMap((a, i) => {
+    let x = cx - sum(a, size) / 2;
+    return a.map((q) => {
+      // 箱は少し広めにして、端末ごとの字幅の違いで折り返さないようにする
+      const l = text(p, { name: BIG, text: q.t, font: q.hot ? SANS : SERIF, weight: q.hot ? 700 : 500, x: x - 6, w: w(q, size) + 12, size: Math.round(q.hot ? size * 1.1 : size), align: 'center', lineHeight: 1.2 });
+      x += w(q, size);
+      return at(l, ys[i]);
+    });
+  });
+  if (!lead) return { big, lead: null };
+  let ls = Math.min(46, size);
+  // 説明行は線より下なので、左へ広く使える
+  const lx = 60;
+  while (ls > 20 && wide(lead, ls, SERIF, 500) > x1 - lx) ls--;
+  const lw = wide(lead, ls, SERIF, 500) + 12;
+  return { big, lead: at(text(p, { name: LEAD, text: lead, font: SERIF, x: Math.max(lx - 6, Math.min(cx - lw / 2, x1 + 6 - lw)), w: lw, size: ls, align: 'center', lineHeight: 1.2 }), ys[n]) };
 }
 
 /* ---------- ページ ---------- */
@@ -126,23 +164,19 @@ export function postDoc(p: Patient | null, shots: ShotSet, afterLabel: string): 
     const q = newPage(W, H, NAVY);
     return { ...q, layers: f(q) };
   };
+  // 解説と同じ向きの写真を使う
+  const main: Angle[] = ['obliqueL', 'obliqueR'];
   const cover = page((q) => {
     const name = coverLabel(short);
     let size = 76;
-    while (size > 30 && wide(name, size, SANS, 700) > 440) size--;
-    const label = text(q, { text: name, x: 18, w: Math.ceil(wide(name, size, SANS, 700)) + 8, size, weight: 700, lineHeight: 1.2 });
-    label.y = 63 - label.h / 2;
-    return [
-    ...pair(shots, ['front'], afterLabel, 292, 1058).map((l) => ({ ...l, label: l.label && { ...l.label, text: l.label.text.replace(/^BEFORE$/, 'Before').replace(/^JUST AFTER$/, 'JustAfter').replace(/^AFTER/, 'After') } })),
-    label,
-    ...bigTitle(q, `「${TODO.catch.slice(0, 3)}」${TODO.catch.slice(3)}`, label.x + label.w + 24),
-    newLayer('shape', q, { shape: 'rect', fill: WHITE, x: 0, y: 130, w: 250, h: 4 }),
-    fitIn(text(q, { text: TODO.lead, font: SERIF, x: 15, y: 154, w: 1050, size: SIZE.lead.size, align: 'center', lineHeight: 1.25 }), SIZE.lead.h),
-    fitIn(text(q, { name: SUB, text: `${p?.doctor ? `${p.doctor}による` : ''}${short.join('＋') || TODO.proc}`, x: 15, y: 228, w: 1050, size: SIZE.sub.size, align: 'center', weight: 700, lineHeight: 1.25 }), SIZE.sub.h),
-    ];
+    while (size > 30 && wide(name, size, SANS, 700) > W - 40) size--;
+    const label = at(text(q, { name: LABEL, text: name, x: 18, w: Math.ceil(wide(name, size, SANS, 700)) + 8, size, weight: 700, lineHeight: 1.2 }), 65);
+    const base = [...pair(shots, main, afterLabel, BAND, H - BAND), label, newLayer('shape', q, { shape: 'rect', fill: WHITE, x: 0, y: 130, w: Math.max(250, label.x + label.w + 8), h: 4 })];
+    const sub = fitIn(text(q, { name: SUB, text: `${p?.doctor ? `${p.doctor}による` : ''}${coverSub(short)}`, x: 250, w: W - 266, size: 34, align: 'center', weight: 700, lineHeight: 1.25 }), 46);
+    return [...base, ...coverText({ ...q, layers: base }, TODO.catch).big, at(sub, 282)];
   });
   const point = page((q) => [
-    ...pair(shots, ['obliqueL', 'obliqueR'], afterLabel, 120, 1080),
+    ...pair(shots, main, afterLabel, 120, 1080),
     newLayer('logo', q, { logoId: 'yoko', color: WHITE, x: 290, y: 24, w: 500, h: 72 }),
     ...noteLayers(q, TODO.pre, 40, 180),
     ...noteLayers(q, TODO.post1, 760, 180),

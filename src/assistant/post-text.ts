@@ -5,7 +5,7 @@
 import { tight } from '../doc/note';
 import type { Doc, Layer, TextLayer } from '../doc/types';
 import type { Patient } from '../dropbox';
-import { BIG, bigTitle, fitIn, SIZE, SUB, TODO } from './post';
+import { BIG, coverText, LEAD, TODO } from './post';
 
 /** iPad・iPhone の「ショートカット」に作る名前 */
 export const SHORTCUT = 'AligneGPT';
@@ -15,7 +15,7 @@ export interface Ask {
   procedures: string; progress: string; sex: '女性' | '男性'; scope: '全顔モニター' | '部分モニター'; revision: boolean; concern: string; comment: string; english: boolean;
 }
 export interface Plan { title: string; lead: string }
-export interface Reply { raw: string; plans: Plan[]; notes: { sub: string; pre: string; post1: string; post2: string }; caption: string }
+export interface Reply { raw: string; plans: Plan[]; notes: { pre: string; post1: string; post2: string }; caption: string }
 
 /** 院の決まりを Dropbox に置いていないときに使う、一般的な決まり */
 export const DEFAULT_GUIDE = `あなたは美容クリニックの症例投稿の文章を作るアシスタントです。
@@ -26,20 +26,22 @@ const FORMAT = `# 守ること
 ・依頼に書かれた事実だけを使い、効果や満足度を作らない
 ・価格・リスク・副作用、患者様の氏名や年齢は書かない
 ・案は 3 つ。言い方の方向を変える
+・見出しに術式名を並べない（術式はアプリが別の行に入れる）
 
 # 答え方
 次の形だけで答える。前置き、説明、飾りの記号は付けない。
 [案1]
-見出し：表紙の一番目立つ短い言葉。全角10文字以内で、特に見せたい言葉（2〜4文字）だけを「」で囲む。例：「すっ」と通る鼻筋へ
-ポイント：施術の工夫が伝わる一文。全角22文字以内。例：鼻尖形成＋軟骨移植で整える自然な鼻先
+見出し：1行か2行。1行は全角12文字以内で、改行は「／」で書く。「きっかけや手段で／変化や印象へ」の流れが基本。例：小さな変化でも／洗練された印象へ
+説明行：見出しが1行の案にだけ、全角20文字以内で施術の工夫を書く。2行の案は「なし」と書く。例：今ある鼻筋を活かして、鼻先を整える
 [案2]
 見出し：
-ポイント：
+説明行：
 [案3]
 見出し：
-ポイント：
+説明行：
+・3案のうち2案は見出しを2行、1案は見出し1行と説明行にする
+・目立たせたい言葉があれば、見出しの中の1か所（2〜6文字）だけを「」で囲む。なくてもよい
 [説明]
-施術：術式を短くまとめる。全角16文字以内。依頼にある術式だけを使う。例：鼻先＋小鼻縮小
 術前：術前の気になる点を全角9文字以内
 変化：変化したところを全角9文字以内
 工夫：工夫したところを全角9文字以内
@@ -92,9 +94,9 @@ export function parse(raw: string): Reply | null {
   const at = [...t.matchAll(re)];
   at.forEach((m, i) => (part[m[1].normalize('NFKC').replace(/\s/g, '')] ??= t.slice(m.index! + m[0].length, at[i + 1]?.index ?? t.length).trim()));
   const get = (s: string | undefined, k: string) => (s?.match(new RegExp(`^[ \\t・-]*${k}[ \\t]*[：:][ \\t]*(.+)$`, 'm'))?.[1] ?? '').trim().replace(/^[「『]([^「」『』]*)[」』]$/, '$1');
-  const plans = Object.keys(part).filter((k) => k.startsWith('案')).map((k) => ({ title: get(part[k], '見出し'), lead: get(part[k], 'ポイント') })).filter((x) => x.title);
+  const plans = Object.keys(part).filter((k) => k.startsWith('案')).map((k) => ({ title: get(part[k], '見出し'), lead: get(part[k], '(?:説明行|ポイント)').replace(/^[（(]?(なし|無し)[)）]?[。.]?$/, '') })).filter((x) => x.title);
   if (!plans.length) return null;
-  return { raw: raw.trim(), plans, notes: { sub: get(part['説明'], '施術'), pre: get(part['説明'], '術前'), post1: get(part['説明'], '変化'), post2: get(part['説明'], '工夫') }, caption: part['キャプション'] ?? '' };
+  return { raw: raw.trim(), plans, notes: { pre: get(part['説明'], '術前'), post1: get(part['説明'], '変化'), post2: get(part['説明'], '工夫') }, caption: part['キャプション'] ?? '' };
 }
 
 /** 医療広告ガイドラインで避けたい言葉（見落としを減らすための目印。最後は先生が確かめる） */
@@ -102,10 +104,10 @@ const RISKY = /最高|最大限|No\.?\s*1|ナンバーワン|日本一|世界一
 export const risky = (s: string): string[] => [...new Set(s.normalize('NFKC').match(RISKY) ?? [])];
 
 /* ---------- ひな形に入れる ---------- */
-export type Slot = 'title' | 'lead' | 'sub' | 'pre' | 'post1' | 'post2';
-const HINT: Partial<Record<Slot, string>> = { lead: TODO.lead, pre: TODO.pre, post1: TODO.post1, post2: TODO.post2 };
-/** ids：見出しは大きさの違う文字の集まりなので、全部を覚える */
-export interface Place { id: string; put: string; size: number; ids?: string[] }
+export type Slot = 'title' | 'pre' | 'post1' | 'post2';
+const HINT: Partial<Record<Slot, string>> = { pre: TODO.pre, post1: TODO.post1, post2: TODO.post2 };
+/** ids：見出しは行や目立たせる言葉で分かれ、説明行が付くこともあるので、全部を覚える */
+export interface Place { id: string; put: string; ids?: string[] }
 export type Places = Partial<Record<Slot, Place>>;
 
 /** 開いたときのひな形から、入れる場所を覚える */
@@ -113,53 +115,43 @@ export function findPlaces(d: Doc): Places {
   const out: Places = {};
   for (const l of d.pages.flatMap((p) => p.layers)) {
     if (l.kind !== 'text') continue;
-    if (l.name === BIG) {
+    if (l.name === BIG || l.name === LEAD) {
       if (out.title) out.title.ids!.push(l.id);
-      else out.title = { id: l.id, put: l.text, size: l.size, ids: [l.id] };
+      else out.title = { id: l.id, put: l.text, ids: [l.id] };
     }
-    if (l.name === SUB) out.sub ??= { id: l.id, put: l.text, size: l.size };
-    for (const k of Object.keys(HINT) as Slot[]) if (l.text === HINT[k]) out[k] ??= { id: l.id, put: l.text, size: l.size };
+    for (const k of Object.keys(HINT) as Slot[]) if (l.text === HINT[k]) out[k] ??= { id: l.id, put: l.text };
   }
   return out;
 }
 /**
- * 案を作品に入れる。見出しとポイントは選んだ案に置きかえる。
- * 術式の行と説明は、先生が書きかえていたら触らない（ひな形のまま、または前の案のままのときだけ入れる）。
+ * 案を作品に入れる。見出しと説明行は選んだ案で組み直す。
+ * 2 ページ目の説明は、先生が書きかえていたら触らない（ひな形のまま、または前の案のままのときだけ入れる）。
  */
 export function applyPlan(d: Doc, places: Places, plan: Plan, notes: Reply['notes']): { doc: Doc; places: Places; missing: Slot[]; kept: Slot[] } {
-  const want: Record<Slot, string> = { title: plan.title, lead: plan.lead, sub: notes.sub, pre: notes.pre, post1: notes.post1, post2: notes.post2 };
+  const want: Record<Slot, string> = { title: plan.title, ...notes };
   const next: Places = { ...places }, kept: Slot[] = [];
   const done = new Set<Slot>();
   const swap = (l: Layer): Layer => {
     const k = (Object.keys(places) as Slot[]).find((x) => x !== 'title' && places[x]!.id === l.id);
     if (!k || l.kind !== 'text') return l;
     done.add(k);
-    const at = places[k]!, main = k === 'lead';
     if (!want[k]) return l;
-    if (!main && l.text !== at.put) return kept.push(k), l;
-    let t: TextLayer = { ...l, text: k === 'sub' ? (l.text.match(/^.*?による/)?.[0] ?? '') + want[k] : want[k] };
-    if (k === 'sub') t = fitIn(tight({ ...t, size: l.size === at.size ? SIZE.sub.size : l.size }), SIZE.sub.h);
-    else if (main) {
-      // 先生が大きさを変えていなければ、ひな形の大きさから入れ直す
-      if (l.size === at.size) t.size = SIZE.lead.size;
-      t = fitIn(tight(t), SIZE.lead.h);
-    } else {
-      t = tight(t);
-      // 線が下に付く説明は、下の端を動かさない（長くなっても線に重ならない）
-      if (k !== 'post2') t.y = l.y + l.h - t.h;
-    }
-    next[k] = { id: l.id, put: t.text, size: t.size };
+    if (l.text !== places[k]!.put) return kept.push(k), l;
+    const t: TextLayer = tight({ ...l, text: want[k] });
+    // 線が下に付く説明は、下の端を動かさない（長くなっても線に重ならない）
+    if (k !== 'post2') t.y = l.y + l.h - t.h;
+    next[k] = { id: l.id, put: t.text };
     return t;
   };
-  // 見出しは言葉によって文字の数も大きさも変わるので、前の文字と入れかえて組み直す
+  // 見出しは案によって行の数も文字の数も変わるので、前の文字と入れかえて組み直す
   const old = places.title?.ids ?? [];
   const big = (p: Doc['pages'][number]): Layer[] => {
     const at = p.layers.findIndex((l) => old.includes(l.id));
     if (at < 0 || !want.title) return p.layers;
     done.add('title');
-    const x0 = Math.min(...p.layers.filter((l) => old.includes(l.id)).map((l) => l.x)) + 6;
-    const put = bigTitle(p, want.title, x0);
-    next.title = { id: put[0].id, put: want.title, size: put[0].size, ids: put.map((l) => l.id) };
+    const c = coverText(p, want.title, plan.lead);
+    const put = c.lead ? [...c.big, c.lead] : c.big;
+    next.title = { id: put[0].id, put: want.title, ids: put.map((l) => l.id) };
     return p.layers.flatMap((l, i) => (i === at ? put : old.includes(l.id) ? [] : [l]));
   };
   const doc = { ...d, pages: d.pages.map((p) => ({ ...p, layers: big(p).map(swap) })) };
