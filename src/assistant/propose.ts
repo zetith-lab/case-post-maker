@@ -15,7 +15,9 @@ import { applyPlan, caseText, DEFAULT_GUIDE, findPlaces, GUIDE_FILE, message, pa
 import { afterRounds, S } from './state';
 import './propose.css';
 
-interface Talk { path: string; ask: Ask; replies: Reply[]; i: number; fix: string; sent: boolean }
+interface Talk { path: string; ask: Ask; replies: Reply[]; i: number; fix: string; wait: { at: number; again: boolean } | null }
+/** これだけ待っても返事を受け取っていなければ、頼み直しと手での貼り付けを勧める */
+const SLOW = 120_000;
 /** 同じ患者を開き直したときに続きから使えるように、最後の 1 人ぶんだけ覚える */
 let kept: Talk | null = null;
 /** 院の決まり。null = まだ読んでいない */
@@ -25,7 +27,7 @@ function newTalk(): Talk {
   const p = S.patient;
   const names = info(p).names;
   return {
-    path: p?.path ?? '', replies: [], i: 0, fix: '', sent: false,
+    path: p?.path ?? '', replies: [], i: 0, fix: '', wait: null,
     ask: { procedures: names === TODO.proc ? '' : names, progress: progressOf(afterRounds().pop()?.r.label ?? ''), sex: '女性', scope: p?.fullFace ? '全顔モニター' : '部分モニター', revision: /他院/.test(p?.procedures ?? ''), concern: '', comment: '', english: false },
   };
 }
@@ -79,9 +81,9 @@ export function proposer(start: Doc) {
         if (rules === null) return say('院の決まりを読み込んでいます。少し待って、もう一度押してください', true);
         const t = compose(again);
         if (!t) return;
-        talk.sent = true;
+        talk.wait = { at: Date.now(), again };
         draw();
-        say('ChatGPT の返事が出たら、このアプリに戻って「返事を受け取る」を押してください');
+        box.scrollIntoView({ block: 'start' });
         location.href = shortcutUrl(t);
       };
       const copy = async (t: string, ok: string) => {
@@ -99,7 +101,7 @@ export function proposer(start: Doc) {
         talk.replies.push(r);
         talk.i = talk.replies.length - 1;
         talk.fix = '';
-        talk.sent = false;
+        talk.wait = null;
         draw();
         $('.pt-out').scrollIntoView({ block: 'start' });
       };
@@ -140,29 +142,53 @@ export function proposer(start: Doc) {
           <div class="pt-f"><span>直してほしいこと</span><div class="pt-q">${['もう少しやわらかく', '短く', '別の方向の案を'].map((t) => `<button data-q="${t}">${t}</button>`).join('')}</div><textarea data-fix rows="2" aria-label="直してほしいこと" placeholder="例：案2の見出しを、もう少し上品に">${esc(talk.fix)}</textarea></div>
           <button class="mn-btn" data-again>再提案してもらう</button></section>`;
       };
+      /**
+       * 待ち画面。アプリから分かるのは押してからの時間だけなので、進み具合に見える表示はしない。
+       * 時刻から数えるので、ショートカットの画面にいる間もずれない
+       */
+      const waiting = () => `<section class="pt-wait"><b>返事を待っています</b><span class="pt-time" role="timer"></span><small>頼んでからの時間</small>
+          <p class="mn-p" data-hint></p>
+          <button class="mn-btn pri" data-take>返事を受け取る</button>
+          <div class="mn-2"><button class="mn-btn" data-resend>もう一度頼む</button><button class="mn-btn" data-stop>依頼に戻る</button></div></section>`;
+      let timer = 0, slow = false;
+      const tick = () => {
+        const e = box.querySelector('.pt-time');
+        if (!live() || !talk.wait || !e) return clearInterval(timer);
+        const ms = Math.max(0, Date.now() - talk.wait.at), sec = Math.floor(ms / 1000);
+        e.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+        const now = ms >= SLOW, hint = $('[data-hint]');
+        if (hint.textContent && now === slow) return;
+        slow = now;
+        hint.textContent = slow ? '時間がかかっています。ショートカットの画面にエラーや確認が出ていないか見てください。返事がないときは、もう一度頼むか、下の「うまくいかないとき」から手で貼れます。' : 'ショートカットの返事が終わったら、このアプリに戻って「返事を受け取る」を押してください。1 分ほどかかることがあります。';
+      };
       const draw = () => {
         const r = talk.replies[talk.i];
+        clearInterval(timer);
         const a = talk.ask;
         box.innerHTML = `
           <p class="pt-say" role="status" hidden></p>
-          ${talk.sent ? '<button class="mn-btn pri" data-take>返事を受け取る</button>' : ''}
-          ${r ? result(r) : ''}
+          ${talk.wait ? waiting() : `${r ? result(r) : ''}
           <details class="pt-ask" ${r ? '' : 'open'}><summary>依頼の内容</summary>
             ${field('concern', '悩み', '例：鼻先の丸みと小鼻の広がり', 2)}${field('comment', '一言コメント', '例：お顔に溶け込む自然な鼻先に', 2)}
             <div class="pt-2">${field('procedures', '術式')}${field('progress', '経過', '例：術後1ヶ月')}</div>
             <div class="pt-2">${seg('sex', '性別', [['女性', '女性'], ['男性', '男性']])}${seg('scope', 'モニター', [['全顔モニター', '全顔'], ['部分モニター', '部分']])}${seg('revision', '他院修正', [['false', '他院修正なし'], ['true', 'あり']])}${seg('english', '英訳', [['false', '英訳なし'], ['true', 'あり']])}</div>
-            <button class="mn-btn ${talk.sent ? '' : 'pri'}" data-send>ChatGPT に提案してもらう</button>
-          </details>
+            <button class="mn-btn pri" data-send>ChatGPT に提案してもらう</button>
+          </details>`}
           <p class="mn-p"><small>ChatGPT に送るのは文字だけです。写真・氏名・カルテ番号は送りません。表現は最後に確認してください。</small></p>
           <details class="pt-hand"><summary>うまくいかないとき・初めて使うとき</summary>
             <p class="mn-p">この端末の「ショートカット」に、名前が <b>${SHORTCUT}</b> のものが必要です。中身は次の順です。</p>
             <ol><li>モデルを使用：ChatGPT を選び、依頼文に「ショートカットの入力」を入れる</li><li>クリップボードにコピー：1 の返事</li></ol>
+            <p class="mn-p">1 の前と 2 の後に「通知を表示」を足すと、始まったことと終わったことが分かります。</p>
             <p class="mn-p">動かないときは、依頼文をコピーして ChatGPT に貼り、返事を下に貼ってください。</p>
             <button class="mn-btn" data-copy>依頼文をコピー</button>
             <label class="pt-f"><span>ChatGPT の返事</span><textarea data-raw rows="3"></textarea></label><button class="mn-btn" data-split>この返事を使う</button>
           </details>
           <details class="pt-rule"><summary>文章の決まり <small></small></summary><div data-rule></div></details>`;
         note();
+        if (talk.wait) {
+          tick();
+          timer = window.setInterval(tick, 1000);
+        }
       };
       const ruleForm = () => {
         const e = $('[data-rule]');
@@ -211,11 +237,13 @@ export function proposer(start: Doc) {
         else if ('send' in d) void send(false);
         else if ('again' in d) void send(true);
         else if ('take' in d) void receive();
+        else if ('resend' in d) void send(!!talk.wait?.again);
+        else if ('stop' in d) (talk.wait = null), draw();
         else if ('split' in d) take($<HTMLTextAreaElement>('[data-raw]').value);
         else if ('cap' in d) void copy(talk.replies[talk.i].caption, 'キャプションをコピーしました');
         else if ('copy' in d) {
           const t = compose(!!talk.fix.trim() && !!talk.replies.length);
-          if (t) (talk.sent = true), void copy(t, '依頼文をコピーしました');
+          if (t) void copy(t, '依頼文をコピーしました');
         } else if ('keep' in d) void keep(b);
       });
       draw();
