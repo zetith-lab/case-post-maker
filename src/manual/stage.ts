@@ -328,7 +328,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
   };
   const begin = (e: PointerEvent, ids: Set<string>, move: Gesture['move'], more: Partial<Gesture> = {}) => {
     const [x, y] = at(e);
-    gest = { base: ed.page, doc: ed.doc, ids, sx: x, sy: y, cx: e.clientX, cy: e.clientY, on: false, slop: e.pointerType === 'mouse' ? 3 : 7, move, ...more };
+    gest = { base: ed.page, doc: ed.doc, ids, sx: x, sy: y, cx: e.clientX, cy: e.clientY, on: false, slop: { mouse: 3, pen: 4 }[e.pointerType] ?? 7, move, ...more };
   };
   const free = () => new Set(ed.selected.filter((l) => !l.locked).map((l) => l.id));
   const put = (f: (l: Layer) => Layer) => {
@@ -538,13 +538,32 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     }, { free: true, tap });
   };
   let last = { t: 0, x: 0, y: 0, id: '' };
+  /** 触れる前に選んでいたもの */
+  let before = { sel: ed.sel, crop: ed.crop, blur: ed.blur };
   const down = (e: PointerEvent) => {
-    const t = e.target as Element;
+    let t = e.target as Element;
     if (t.closest('.mn-ta') || t.closest('.mn-crop')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     // スクロールバーの上は触らない
     const sr = el.getBoundingClientRect();
     if (e.clientX - sr.left > el.clientWidth || e.clientY - sr.top > el.clientHeight) return;
+    if (!ed.pen) {
+      // ペンシルで動かしている間と、その直後に触れた指は、手のひらとみなす（拡大と取り違えない）
+      const held = [...pts.values()].some((p) => p.pointerType === 'pen');
+      if (e.pointerType === 'touch' && (held || e.timeStamp - pencil.last < 500)) return e.preventDefault();
+      if (!pts.size) before = { sel: ed.sel, crop: ed.crop, blur: ed.blur };
+      else if (e.pointerType === 'pen' && !held) {
+        // 先に手のひらが触れていたら、そちらは無かったことにする。選んでいたものも戻し、つまみを出し直してから押した所を見る
+        endGesture(true);
+        if (pinch?.zoom0 !== undefined) ed.commit();
+        pinch = null;
+        pts.clear();
+        Object.assign(ed, before);
+        ed.emit('sel');
+        overlay();
+        t = document.elementFromPoint(e.clientX, e.clientY) ?? t;
+      }
+    }
     e.preventDefault();
     (document.activeElement as HTMLElement | null)?.blur?.();
     if (ed.editing) endText();
@@ -592,7 +611,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       ed.blur = null;
       ed.emit('view');
     }
-    const padPx = (e.pointerType === 'mouse' ? 6 : 16) / z;
+    const padPx = ({ mouse: 6, pen: 10 }[e.pointerType] ?? 16) / z;
     // 選んでいる手描きの線は、箱の中ならどこからでも動かせる
     const under = [...ed.page.layers].reverse().filter((l) => !l.hidden && !l.locked && hit(l, x, y, padPx, ed.sel.has(l.id)));
     const top = under.find((l) => hit(l, x, y, padPx));
@@ -803,7 +822,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
   ed.on(() => {
     if (!ed.pen) {
       inkEnd(false);
-      pencil = { used: false, last: -Infinity };
+      pencil.used = false;
     }
     const p = ed.page;
     const k = `${p.id}/${p.w}x${p.h}`;

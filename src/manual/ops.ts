@@ -4,7 +4,7 @@
 import { NO_TONE } from '../doc/types';
 import { boxOf, nearLine } from '../doc/pen';
 import type { Pt } from '../doc/pen';
-import type { Doc, Layer, Page, PenLayer, PhotoLayer, TextLayer } from '../doc/types';
+import type { Doc, Layer, Page, PenLayer, PhotoLayer, ShapeLayer, TextLayer } from '../doc/types';
 import { measureText } from './deps';
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -126,6 +126,39 @@ export function rotateAbout(l: Layer, deg: number, ax: number, ay: number): Laye
   return { ...l, x: ax + dx - l.w / 2, y: ay + dy - l.h / 2, rot: normDeg(l.rot + deg) };
 }
 export const normDeg = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
+/** 左右反転できるもの（ペン・曲線・図形だけ。写真と文字は裏返さない） */
+export const canFlip = (l: Layer): l is PenLayer | ShapeLayer => l.kind === 'pen' || l.kind === 'shape';
+/** 縦の線 x = ax をはさんで左右を裏返す */
+export function flipAbout(l: Layer, ax: number): Layer {
+  if (!canFlip(l)) return l;
+  const x = 2 * ax - l.x - l.w;
+  if (l.kind === 'pen') return { ...l, x, rot: normDeg(-l.rot), pts: l.pts.map((v, i) => (i % 2 ? v : 1 - v)) };
+  // 矢印と山かっこは向きがあるので、裏返しは回転で表す（上下は対称）
+  return { ...l, x, rot: normDeg((l.shape === 'arrow' || l.shape === 'chevron' ? 180 : 0) - l.rot) };
+}
+/** 前後ペアの 2 枚（同じページにあって、回していないとき） */
+export function pairOf(p: Page, id: string | undefined): [PhotoLayer, PhotoLayer] | null {
+  const a = p.layers.filter((l): l is PhotoLayer => l.kind === 'photo' && !!id && l.pairId === id);
+  const b = a.find((l) => l.role === 'before'), c = a.find((l) => l.role === 'after');
+  return a.length === 2 && b && c && !a.some((l) => l.rot || l.locked) ? [b, c] : null;
+}
+export const stacked = ([a, b]: [PhotoLayer, PhotoLayer]) => Math.abs(a.y + a.h / 2 - b.y - b.h / 2) > Math.abs(a.x + a.w / 2 - b.x - b.w / 2);
+/** 前後の写真を、今と同じ範囲の中で上下（術前が上）か左右（術前が左）に並べ直す */
+export function layPair(p: Page, id: string, col: boolean): Page {
+  const two = pairOf(p, id);
+  if (!two || stacked(two) === col) return p;
+  const [a, b] = two, u = union([a, b]);
+  const gap = Math.max(0, stacked(two) ? Math.max(b.y - a.y - a.h, a.y - b.y - b.h) : Math.max(b.x - a.x - a.w, a.x - b.x - b.w));
+  const w = col ? u.w : (u.w - gap) / 2, h = col ? (u.h - gap) / 2 : u.h;
+  const put = (l: PhotoLayer, second: boolean): PhotoLayer => ({
+    ...l, w, h,
+    x: u.x + (second && !col ? w + gap : 0), y: u.y + (second && col ? h + gap : 0),
+    // 手で動かした分は、ページの上の同じ長さのまま引き継ぐ
+    adjust: { ...l.adjust, dx: (l.adjust.dx * l.w) / w, dy: (l.adjust.dy * l.h) / h },
+    radius: Math.min(l.radius, w / 2, h / 2),
+  });
+  return { ...p, layers: p.layers.map((l) => (l.id === a.id ? put(a, false) : l.id === b.id ? put(b, true) : l)) };
+}
 /** 辺の取っ手: 反対の辺を止めたまま、幅か高さだけ変える（回転していてもその向きに沿って） */
 export function setEdge(l: Layer, edge: 'l' | 'r' | 't' | 'b', size: number): Layer {
   const horizontal = edge === 'l' || edge === 'r';

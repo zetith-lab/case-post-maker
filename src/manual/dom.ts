@@ -18,6 +18,7 @@ const X: Record<string, string> = {
   line: '<path d="M4 12h16"/>',
   arrow: '<path d="M4 12h16M14 6l6 6-6 6"/>',
   curve: '<path d="M4 18C7 3 17 3 20 18"/>',
+  flip: '<path d="M12 3v18"/><path d="M9 7L3 17h6zM15 7l6 10h-6z"/>',
   chevron: '<path d="M9 5l7 7-7 7"/>',
   pen: '<path d="M4 20l1.200-4.800L16 4.400a2 2 0 0 1 2.800 0l.8.8a2 2 0 0 1 0 2.800L8.800 18.800zM14 6.500l3.500 3.500"/>',
   shapes: '<rect x="3.5" y="3.5" width="10" height="10" rx="1.5"/><circle cx="15.5" cy="15.5" r="5"/>',

@@ -146,6 +146,24 @@ export function coverText(p: Page, title: string, lead = ''): { big: TextLayer[]
   return { big, lead: at(text(p, { name: LEAD, text: lead, font: SERIF, x: Math.max(lx - 6, Math.min(cx - lw / 2, x1 + 6 - lw)), w: lw, size: ls, align: 'center', lineHeight: 1.2 }), ys[n]) };
 }
 
+/** 2 ページ目の下の帯：術式は明朝でまん中、リスクは小さく右寄せ（公開済みの投稿と同じ） */
+function footer(p: Page, names: string, risk: string): TextLayer[] {
+  const r = fitIn(text(p, { text: `リスク　${risk}`, x: 30, w: 1020, size: 24, align: 'right', lineHeight: 1.3 }), 46);
+  r.y = H - 10 - r.h;
+  const top = 1206, room = r.y - 4 - top;
+  // 術式の名前の途中で折り返さないように、「、」で行を分ける
+  const rows = (size: number) => names.split('、').reduce<string[]>((a, n, i, all) => {
+    const t = i < all.length - 1 ? `${n}、` : n, last = a[a.length - 1];
+    if (last && wide(last + t, size, SERIF, 500) <= 1000) a[a.length - 1] = last + t;
+    else a.push(t);
+    return a;
+  }, []);
+  const make = (size: number) => text(p, { text: rows(size).join('\n'), font: SERIF, x: 30, w: 1020, size, align: 'center', lineHeight: 1.3 });
+  let n = make(38);
+  while (n.h > room && n.size > 16) n = make(n.size - 1);
+  return [at(n, top + room / 2), r];
+}
+
 /* ---------- ページ ---------- */
 /** その向きのペア。候補の中で、写真がいちばんそろっている向きを使う（同じなら、記録ボード入りや横倒しの少ないほう） */
 function pair(shots: ShotSet, angles: Angle[], afterLabel: string, y: number, h: number): PhotoLayer[] {
@@ -181,7 +199,7 @@ export function postDoc(p: Patient | null, shots: ShotSet, afterLabel: string): 
     ...noteLayers(q, TODO.pre, 40, 180),
     ...noteLayers(q, TODO.post1, 760, 180),
     ...noteLayers(q, TODO.post2, 760, 1060, 1, WHITE, true),
-    fitIn(text(q, { text: `${names}\nリスク　${risk}`, x: 30, y: 1210, w: 1020, size: 34, lineHeight: 1.3, lineSizes: { 1: 0.8 } }), 130),
+    ...footer(q, names, risk),
   ]);
   const lines = ['・施術内容、価格（税込）', ...prices, '・施術に伴う有害事象（リスク）', risk];
   const cost = page((q) => [

@@ -8,7 +8,7 @@ import { photoMatrix } from '../doc/render';
 import { PART_LABEL, scaleOf } from '../render';
 import type { Part } from '../render';
 import { esc, ic } from './dom';
-import { aabb, fitText, group, isLight, isLine, mapLayers, moveBy, normDeg, reorder, resizePage, rotateAbout, setEdge, toneUsed, uid, ungroup, union } from './ops';
+import { aabb, canFlip, fitText, flipAbout, group, isLight, isLine, layPair, mapLayers, moveBy, normDeg, pairOf, reorder, resizePage, rotateAbout, setEdge, stacked, toneUsed, uid, ungroup, union } from './ops';
 import type { Order } from './ops';
 import type { Ed } from './state';
 import { newLayer } from './deps';
@@ -118,8 +118,11 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     const one = S.length === 1 ? S[0] : null;
     const locked = S.every((l) => l.locked);
     const pair = S.every((l) => l.kind === 'photo' && l.pairId);
+    const two = pair ? pairOf(ed.page, (S[0] as PhotoLayer).pairId) : null;
     return `<div class="mn-ph"><b>${one ? esc(one.kind === 'text' ? 'テキスト' : layerName(one)) : `${S.length} 個を選択中`}</b></div>
       <div class="mn-quick">${act('dup', 'copy', '複製', '複製')}${act('lock', locked ? 'lock' : 'unlock', locked ? 'ロックを外す' : 'ロックする', locked ? 'ロック中' : 'ロック')}${act('del', 'trash', '削除', '削除', locked)}</div>
+      ${S.length && S.every((l) => canFlip(l) && !l.locked) ? `<div class="mn-chips">${act('flip', 'flip', '左右を反転する', '左右反転')}</div>` : ''}
+      ${two ? `<div class="mn-row"><span>並び</span><div class="mn-seg" role="group" aria-label="前後の並び">${[false, true].map((c) => `<button class="${stacked(two) === c ? 'on' : ''}" aria-pressed="${stacked(two) === c}" data-a="lay:${c ? 'col' : 'row'}">${c ? '上下' : '左右'}</button>`).join('')}</div></div>` : ''}
       ${pair ? tgl('前後を一緒に直す', 'link', ed.link, '大きさ・位置・ぼかしなど。明るさ・色味は、切っていてもいつも同じ値です') : ''}`;
   };
   const alignUi = (S: Layer[]) => `
@@ -601,7 +604,15 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
         return { ...l, w, h: hh, x: l.x + (l.w - w) / 2, y: l.y + (l.h - hh) / 2, radius: k === 'circle' ? w / 2 : l.radius >= Math.min(l.w, l.h) / 2 - 1 ? 0 : l.radius };
       });
     }
+    if (d.a?.startsWith('lay:')) {
+      const ids = new Set(S.flatMap((l) => (l.kind === 'photo' && l.pairId ? [l.pairId] : [])));
+      return ed.edit((p) => [...ids].reduce((q, k) => layPair(q, k, d.a === 'lay:col'), p));
+    }
     switch (d.a) {
+      case 'flip': {
+        const b = union(S.map(aabb));
+        return ed.edit((p) => mapLayers(p, ed.sel, (l) => flipAbout(l, b.x + b.w / 2)));
+      }
       case 'dup': return hook.duplicate();
       case 'del': return hook.remove();
       case 'front': case 'back': case 'up': case 'down':

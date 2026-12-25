@@ -136,11 +136,13 @@ export function openManual(opts: ManualOptions): void {
     ed.edit((q) => ({ ...q, layers: [...q.layers, ...L] }));
     return L;
   };
+  /** 線の初めの色。写真の上や暗いページでは白 */
+  const lineColor = () => (isLight(ed.page.bg) && !ed.page.layers.some((l) => l.kind === 'photo') ? '#111111' : '#ffffff');
   const addText = (k: string) => {
     const s = short() / 1080;
     const W = ed.page.w;
     if (k === 'note') {
-      const [t] = add([...noteLayers(ed.page, '説明を入力', W * 0.36, ed.page.h * 0.42, s, isLight(ed.page.bg) && !ed.page.layers.some((l) => l.kind === 'photo') ? '#111111' : '#ffffff')], false);
+      const [t] = add([...noteLayers(ed.page, '説明を入力', W * 0.36, ed.page.h * 0.42, s, lineColor())], false);
       return stage.startText(t.id);
     }
     const T: Record<string, Partial<TextLayer>> = {
@@ -161,7 +163,7 @@ export function openManual(opts: ManualOptions): void {
       const was = [ed.page, ...ed.doc.pages].flatMap((p) => p.layers.filter((l): l is PenLayer => l.kind === 'pen' && !!l.arch).reverse())[0];
       const look = was
         ? { pen: was.pen, color: was.color, width: was.width, opacity: was.opacity, dash: was.dash, start: was.start, end: was.end }
-        : { color: isLight(ed.page.bg) && !ed.page.layers.some((l) => l.kind === 'photo') ? '#111111' : '#ffffff', width: Math.max(2, Math.round(6 * s)) };
+        : { color: lineColor(), width: Math.max(2, Math.round(6 * s)) };
       const l = { ...newLayer('pen'), ...look, arch: true } as PenLayer;
       add([setArch(l, [{ x: 0, y: 130 * s }, { x: 180 * s, y: 0 }, { x: 360 * s, y: 130 * s }])]);
       return;
@@ -172,8 +174,8 @@ export function openManual(opts: ManualOptions): void {
       round: { shape: 'rect', w: 400 * s, h: 260 * s, radius: 32 * s },
       ellipse: { shape: 'ellipse', w: 300 * s, h: 300 * s },
       triangle: { shape: 'triangle', w: 260 * s, h: 220 * s },
-      line: { shape: 'line', w: 420 * s, h: 24 * s, fill: null, stroke: line },
-      arrow: { shape: 'arrow', w: 420 * s, h: 60 * s, fill: null, stroke: line },
+      line: { shape: 'line', w: 420 * s, h: 24 * s, fill: null, stroke: { ...line, color: lineColor() } },
+      arrow: { shape: 'arrow', w: 420 * s, h: 60 * s, fill: null, stroke: { ...line, color: lineColor() } },
       chevron: { shape: 'chevron', w: 60 * s, h: 120 * s, fill: null, stroke: { ...line, width: 12 * s } },
     }[k] as Parameters<typeof newLayer>[1];
     add([newLayer('shape', base as never)]);
