@@ -323,7 +323,7 @@ export async function download(path: string, signal?: AbortSignal): Promise<File
  * 縮小版（長辺 2048px 以内の JPEG）をまとめて取得する。角度の分類・プレビューはこれで十分。
  * 縮小版が作れないファイル（20MB 超など）は null を返す（呼び出し側で元サイズを取得する）。
  */
-export async function thumbnails(paths: string[], onProgress?: (done: number) => void, size = 'w2048h1536'): Promise<(File | null)[]> {
+export async function thumbnails(paths: string[], onProgress?: (done: number) => void, size = 'w2048h1536', format: 'jpeg' | 'png' = 'jpeg'): Promise<(File | null)[]> {
   const out: (File | null)[] = [];
   for (let i = 0; i < paths.length; i += 25) {
     const chunk = paths.slice(i, i + 25);
@@ -331,7 +331,7 @@ export async function thumbnails(paths: string[], onProgress?: (done: number) =>
       method: 'POST',
       headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json', ...(await pathRoot()) },
       body: JSON.stringify({
-        entries: chunk.map((path) => ({ path, format: 'jpeg', size, mode: 'bestfit' })),
+        entries: chunk.map((path) => ({ path, format, size, mode: 'bestfit' })),
       }),
     });
     if (!r.ok) throw new Error(`縮小版の取得に失敗（${r.status}）: ${(await r.text()).slice(0, 120)}`);
@@ -341,7 +341,7 @@ export async function thumbnails(paths: string[], onProgress?: (done: number) =>
       const bin = atob(e.thumbnail);
       const buf = new Uint8Array(bin.length);
       for (let x = 0; x < bin.length; x++) buf[x] = bin.charCodeAt(x);
-      out.push(new File([buf], chunk[k].split('/').pop()!, { type: 'image/jpeg' }));
+      out.push(new File([buf], chunk[k].split('/').pop()!, { type: `image/${format}` }));
     });
     onProgress?.(out.length);
   }

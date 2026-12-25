@@ -16,6 +16,7 @@ import { forgetMade } from './patient';
 import { POST_TYPE, postGaps } from './post';
 import { proposer } from './propose';
 import { askSave } from './save-choice';
+import { pickSenzai } from './senzai';
 import { allPhotos, ctx, host, roundShort, S } from './state';
 
 type Start =
@@ -33,6 +34,7 @@ interface Manual {
     onExport(doc: Doc, o?: { dropbox: boolean }): Promise<void>;
     canSaveToDropbox?(doc: Doc): boolean;
     onChange?(doc: Doc): void;
+    stock?: { label: string; icon: string; open(use: (f: File) => Promise<void>): void };
     helper?: { label: string; icon: string; open(host: HTMLElement, doc: { get(): Doc; set(d: Doc): void }): void };
   }): void;
   manualCtx(ctx: RenderCtx): RenderCtx;
@@ -71,6 +73,7 @@ export async function startManual(start: Start, back: () => void) {
     root: host.app,
     start,
     helper: start.from === 'doc' && start.doc.from.typeId === POST_TYPE ? proposer(start.doc) : undefined,
+    stock: start.from === 'doc' && start.doc.from.typeId === POST_TYPE ? { label: '宣材', icon: 'photo', open: pickSenzai } : undefined,
     ctx,
     shots: S.rounds.flatMap((r) => r.shots.filter((s) => !s.skip).map((s) => ({ id: s.id, label: `${roundShort(r)}・${ANGLE_LABEL[s.angle]}`, round: roundShort(r), angle: ANGLE_LABEL[s.angle], thumb: thumbOf(s, 180, 240) }))),
     onExit: () => back(), // 手動で直した作品は ② には戻さない（② の画面は自分の型の形だけを扱う）

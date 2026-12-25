@@ -32,7 +32,9 @@ const failing = (what: string) => {
   return true;
 };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
-const entry = (path: string, tag: 'file' | 'folder') => ({ '.tag': tag, name: path.split('/').pop()!, path_display: path });
+/** 大きさを偽るファイル（20MB を超える画像の試験用） */
+export const sizes = new Map<string, number>();
+const entry = (path: string, tag: 'file' | 'folder') => ({ '.tag': tag, name: path.split('/').pop()!, path_display: path, size: sizes.get(path) ?? 1000 });
 
 function list(path: string, recursive: boolean) {
   const out = new Map<string, 'file' | 'folder'>();

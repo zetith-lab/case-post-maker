@@ -14,6 +14,7 @@ import { openPatient } from './patient';
 import { addFixed, dropFixed, fixedPages, fixedUrl, MAX_FIXED, postNow } from './post';
 import { askKey, knocked, postOpen } from './post-key';
 import { openSave } from './save';
+import { senzaiBox } from './senzai';
 import { entry, host, loadSample, loadWork, reset, roundWord, S, sampleDoc, sampleLabel, sampleReady, setEntry, useRoot, type Entry, type Mode, type Recent } from './state';
 
 const ENT: Record<Entry, [title: string, sub: string, flow: string[]]> = {
@@ -103,6 +104,8 @@ export function showTop(error = '') {
       const f = fixedPages();
       return `<div><h3>使い回しのページ</h3><small>予約案内やキャンペーンの画像。4 ページ目から、この順に入ります。この端末だけに置きます</small></div>
         <div class="fixed">${f.map((x, i) => `<span><img data-fx="${esc(x.src)}" alt="${i + 4} ページ目"><small>${i + 4}</small><button class="ic" data-undo="${esc(x.src)}" aria-label="${i + 4} ページ目を外す">${icon('close', 16)}</button></span>`).join('')}${f.length < MAX_FIXED ? `<label class="add">${icon('plus', 20)}<small>画像を足す</small><input type="file" accept="image/*" multiple data-fix></label>` : ''}</div>
+        <div><h3>宣材</h3><small>押した 1 枚が、費用のページの右上に入ります。もう一度押すと外れます</small></div>
+        <div data-senzai class="sz-box"></div>
         <div class="ch"><button data-man="post">${icon('layers', 18)}写真なしでひな形を開く</button></div>`;
     }
     return `<div class="hd"><h3>写真なしで始める</h3></div>
@@ -159,6 +162,8 @@ export function showTop(error = '') {
     dropFixed(b.dataset.undo!);
     showTop();
   });
+  const sz = root.querySelector<HTMLElement>('[data-senzai]');
+  if (sz) void senzaiBox(sz);
   const fix = root.querySelector<HTMLInputElement>('[data-fix]');
   if (fix)
     fix.onchange = async () => {

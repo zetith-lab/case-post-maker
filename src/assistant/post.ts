@@ -13,6 +13,7 @@ import type { Patient } from '../dropbox';
 import { FONTS } from '../finish';
 import { idb, POST_PAGES_KEY, pruneImages } from '../manual/image-store';
 import * as MS from '../master';
+import { senzai } from './senzai';
 import { afterRounds, befores, host, S } from './state';
 
 const W = 1080, H = 1350;
@@ -202,9 +203,14 @@ export function postDoc(p: Patient | null, shots: ShotSet, afterLabel: string): 
     ...footer(q, names, risk),
   ]);
   const lines = ['・施術内容、価格（税込）', ...prices, '・施術に伴う有害事象（リスク）', risk];
+  // 宣材：費用の帯の右上に、足もとを帯の下にそろえて置く。文字はその左に収める
+  const s = senzai();
+  const sk = s ? Math.min(294 / s.h, 300 / s.w) : 0;
+  const sw = s ? Math.round(s.w * sk) : 0, sh = s ? Math.round(s.h * sk) : 0;
   const cost = page((q) => [
     ...pair(shots, ['profileL', 'profileR'], afterLabel, 310, 1040),
-    fitIn(text(q, { text: lines.join('\n'), x: 30, y: 16, w: 1020, size: 34, lineHeight: 1.35, lineSizes: { 0: 0.88, [lines.length - 2]: 0.88, [lines.length - 1]: 0.88 } }), 282),
+    fitIn(text(q, { text: lines.join('\n'), x: 30, y: 16, w: s ? 1012 - sw : 1020, size: 34, lineHeight: 1.35, lineSizes: { 0: 0.88, [lines.length - 2]: 0.88, [lines.length - 1]: 0.88 } }), 282),
+    ...(s ? [newLayer('image', q, { name: '宣材', src: s.src, x: W - 18 - sw, y: 310 - sh, w: sw, h: sh })] : []),
   ]);
   const fixed = fixedPages().map((f): Page => {
     const q = newPage(W, H, WHITE);

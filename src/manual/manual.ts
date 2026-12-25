@@ -51,6 +51,8 @@ export interface ManualOptions {
   canSaveToDropbox?(doc: Doc): boolean;
   /** 作品が変わったとき、今の作品を渡す（開いたときに 1 回、あとは 1 手ごと。続けて変えている間はまとめる） */
   onChange?(doc: Doc): void;
+  /** 「画像」に足す、端末の写真以外の選び先。押したら open。選んだ画像は use で返す */
+  stock?: { label: string; icon: string; open(use: (f: File) => Promise<void>): void };
   /** 左の列の最後に足すボタン。押したら open。直した作品は set で返す（1 手として積む） */
   helper?: { label: string; icon: string; open(host: HTMLElement, doc: { get(): Doc; set(d: Doc): void }): void };
 }
@@ -338,6 +340,13 @@ export function openManual(opts: ManualOptions): void {
       items: [['pen', `${ic('pen', 26)}<b>ペン（手で描く）</b>`], ['rect', `${ic('rect', 26)}<b>四角</b>`], ['round', `${ic('round', 26)}<b>角丸の四角</b>`], ['ellipse', `${ic('ellipse', 26)}<b>丸</b>`], ['triangle', `${ic('triangle', 26)}<b>三角</b>`], ['line', `${ic('line', 26)}<b>線</b>`], ['arrow', `${ic('arrow', 26)}<b>矢印</b>`], ['curve', `${ic('curve', 26)}<b>曲線</b>`], ['chevron', `${ic('chevron', 26)}<b>山かっこ（›）</b>`]],
       go: addShape,
     },
+    ...(opts.stock && {
+      image: {
+        title: '画像',
+        items: [['file', `${ic('image', 26)}<b>端末の写真から</b>`], ['stock', `${ic(opts.stock.icon, 26)}<b>${esc(opts.stock.label)}</b>`]] as [string, string][],
+        go: (k: string) => (k === 'file' ? pickImage(false) : opts.stock!.open((f) => useFiles([f]))),
+      },
+    }),
     logo: {
       title: 'ロゴ',
       items: LOGO_SHAPES.map((s) => [s.id, `<span class="mn-lg"><img src="${import.meta.env.BASE_URL}logos/${s.file}" alt=""></span><b>${s.label}</b>`]),
@@ -353,7 +362,7 @@ export function openManual(opts: ManualOptions): void {
     if (was === k) return;
     stage.endText();
     pen.stop();
-    if (k === 'image') return pickImage(false);
+    if (k === 'image' && !opts.stock) return pickImage(false);
     if (k === 'tpl') return templates();
     const m = MENU[k];
     b.classList.add('on');
