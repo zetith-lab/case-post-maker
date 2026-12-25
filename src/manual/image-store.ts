@@ -1,7 +1,8 @@
 /** マイテンプレートで使う画像の保存先（IndexedDB）。最初に読む main からも使うので、ほかの部品は読み込まない */
 const DB = 'aligne-manual';
 const STORE = 'images';
-/** マイテンプレートの一覧（localStorage）の名前 */
+/** 守屋先生モードの使い回しページの一覧と、マイテンプレートの一覧（localStorage）の名前 */
+export const POST_PAGES_KEY = 'aligne-post-pages-v1';
 export const TEMPLATES_KEY = 'aligne-manual-templates-v1';
 
 function db(): Promise<IDBDatabase> {
@@ -26,12 +27,12 @@ export async function idb<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) =>
   }
 }
 
-/** どのマイテンプレートでも使っていない画像を、この端末から消す（以前の版では、足した画像がすべて残っていた） */
+/** マイテンプレートでも使い回しページでも使っていない画像を、この端末から消す（以前の版では、足した画像がすべて残っていた） */
 export async function pruneImages(): Promise<void> {
   try {
     const keys = (await idb('readonly', (s) => s.getAllKeys())).map(String);
     if (!keys.length) return;
-    const used = localStorage.getItem(TEMPLATES_KEY) ?? '';
+    const used = (localStorage.getItem(TEMPLATES_KEY) ?? '') + (localStorage.getItem(POST_PAGES_KEY) ?? '');
     for (const k of keys) if (!used.includes(k)) await idb('readwrite', (s) => s.delete(k));
   } catch (e) {
     console.warn('使っていない画像を消せませんでした', e);

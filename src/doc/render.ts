@@ -312,11 +312,18 @@ function drawPhoto(c: CanvasRenderingContext2D, layer: PhotoLayer, page: Page, c
 function drawShape(c: CanvasRenderingContext2D, s: ShapeLayer) {
   const { w, h } = s;
   const sw = s.stroke && s.stroke.width > 0 ? s.stroke.width : 0;
-  if (s.shape === 'rect' || s.shape === 'ellipse') {
+  if (s.shape === 'rect' || s.shape === 'ellipse' || s.shape === 'triangle') {
     // 線は箱の内側に収める
     const i = sw / 2;
     if (s.shape === 'rect') roundRect(c, i, i, Math.max(0, w - sw), Math.max(0, h - sw), Math.max(0, s.radius - i));
-    else {
+    else if (s.shape === 'triangle') {
+      c.beginPath();
+      c.moveTo(w / 2, sw);
+      c.lineTo(w - sw, h - i);
+      c.lineTo(sw, h - i);
+      c.closePath();
+      c.lineJoin = 'round';
+    } else {
       c.beginPath();
       c.ellipse(w / 2, h / 2, Math.max(0, w / 2 - i), Math.max(0, h / 2 - i), 0, 0, Math.PI * 2);
     }

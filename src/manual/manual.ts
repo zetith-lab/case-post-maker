@@ -9,6 +9,7 @@ import './manual.css';
 import type { Doc, Layer, Page, PhotoLayer, RenderCtx, TextLayer } from '../doc/types';
 import { FONTS, LOGO_SHAPES } from '../finish';
 import { missingSources } from '../doc/export';
+import { noteLayers } from '../doc/note';
 import { clearRenderCache, newLayer, newPage, renderPage } from './deps';
 import { pop as popIn, sendButton, shake, toast } from '../ui/motion';
 import { openArrange } from './arrange';
@@ -136,6 +137,10 @@ export function openManual(opts: ManualOptions): void {
   const addText = (k: string) => {
     const s = short() / 1080;
     const W = ed.page.w;
+    if (k === 'note') {
+      const [t] = add([...noteLayers(ed.page, '説明を入力', W * 0.36, ed.page.h * 0.42, s, isLight(ed.page.bg) && !ed.page.layers.some((l) => l.kind === 'photo') ? '#111111' : '#ffffff')], false);
+      return stage.startText(t.id);
+    }
     const T: Record<string, Partial<TextLayer>> = {
       title: { text: '見出し', size: 96 * s, weight: 700, align: 'center', w: W * 0.8, font: FONTS[0].css, lineHeight: 1.25 },
       body: { text: '文字を入力', size: 40 * s, weight: 500, align: 'left', w: W * 0.6, font: FONTS[1].css, lineHeight: 1.5 },
@@ -154,6 +159,7 @@ export function openManual(opts: ManualOptions): void {
       rect: { shape: 'rect', w: 400 * s, h: 260 * s },
       round: { shape: 'rect', w: 400 * s, h: 260 * s, radius: 32 * s },
       ellipse: { shape: 'ellipse', w: 300 * s, h: 300 * s },
+      triangle: { shape: 'triangle', w: 260 * s, h: 220 * s },
       line: { shape: 'line', w: 420 * s, h: 24 * s, fill: null, stroke: line },
       arrow: { shape: 'arrow', w: 420 * s, h: 60 * s, fill: null, stroke: line },
       chevron: { shape: 'chevron', w: 60 * s, h: 120 * s, fill: null, stroke: { ...line, width: 12 * s } },
@@ -310,12 +316,12 @@ export function openManual(opts: ManualOptions): void {
     },
     text: {
       title: 'テキスト',
-      items: [['title', '<b class="t1">見出し</b>'], ['body', '<b>本文</b>'], ['list', '<b>✓ の一覧</b>'], ['band', '<b class="t2">帯つき見出し</b>'], ['tate', '<b>縦書き</b>']],
+      items: [['title', '<b class="t1">見出し</b>'], ['body', '<b>本文</b>'], ['list', '<b>✓ の一覧</b>'], ['band', '<b class="t2">帯つき見出し</b>'], ['tate', '<b>縦書き</b>'], ['note', `${ic('note', 26)}<b>説明と線</b>`]],
       go: addText,
     },
     shape: {
       title: '図形',
-      items: [['pen', `${ic('pen', 26)}<b>ペン（手で描く）</b>`], ['rect', `${ic('rect', 26)}<b>四角</b>`], ['round', `${ic('round', 26)}<b>角丸の四角</b>`], ['ellipse', `${ic('ellipse', 26)}<b>丸</b>`], ['line', `${ic('line', 26)}<b>線</b>`], ['arrow', `${ic('arrow', 26)}<b>矢印</b>`], ['chevron', `${ic('chevron', 26)}<b>山かっこ（›）</b>`]],
+      items: [['pen', `${ic('pen', 26)}<b>ペン（手で描く）</b>`], ['rect', `${ic('rect', 26)}<b>四角</b>`], ['round', `${ic('round', 26)}<b>角丸の四角</b>`], ['ellipse', `${ic('ellipse', 26)}<b>丸</b>`], ['triangle', `${ic('triangle', 26)}<b>三角</b>`], ['line', `${ic('line', 26)}<b>線</b>`], ['arrow', `${ic('arrow', 26)}<b>矢印</b>`], ['chevron', `${ic('chevron', 26)}<b>山かっこ（›）</b>`]],
       go: addShape,
     },
     logo: {

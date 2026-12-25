@@ -423,6 +423,7 @@ function normalizeLayer(x: unknown, page: Page): Layer | null {
     }
     case 'text': {
       const colors = Object.entries(obj(x.lineColors)).filter(([k, v]) => /^\d+$/.test(k) && typeof v === 'string') as [string, string][];
+      const sizes = Object.entries(obj(x.lineSizes)).filter(([k, v]) => /^\d+$/.test(k) && typeof v === 'number' && v >= 0.2 && v <= 5) as [string, number][];
       return {
         ...base,
         kind: 'text',
@@ -437,6 +438,7 @@ function normalizeLayer(x: unknown, page: Page): Layer | null {
         letterSpacing: toNum(x.letterSpacing, 0),
         band: isObj(x.band) ? { color: str(x.band.color, '#111111'), padding: toNum(x.band.padding, 0, 0), radius: toNum(x.band.radius, 0, 0) } : null,
         bullet: oneOf(x.bullet, ['none', 'check', 'dot'] as const, 'none'),
+        ...(sizes.length ? { lineSizes: Object.fromEntries(sizes) as Record<number, number> } : {}),
         ...(colors.length ? { lineColors: Object.fromEntries(colors) as Record<number, string> } : {}),
         stroke: line(x.stroke),
       };
@@ -445,7 +447,7 @@ function normalizeLayer(x: unknown, page: Page): Layer | null {
       return {
         ...base,
         kind: 'shape',
-        shape: oneOf(x.shape, ['rect', 'ellipse', 'line', 'arrow', 'chevron'] as const, 'rect'),
+        shape: oneOf(x.shape, ['rect', 'ellipse', 'triangle', 'line', 'arrow', 'chevron'] as const, 'rect'),
         fill: strOrNull(x.fill, dl.fill),
         stroke: line(x.stroke),
         radius: toNum(x.radius, 0, 0),

@@ -1,0 +1,139 @@
+/**
+ * 守屋先生モード：投稿のひな形（1080×1350）に、写真・術式・価格・リスクを入れた作品を作る。
+ * 1 = 表紙、2 = 解説（写真の上に説明と線）、3 = 費用とリスク、そのあとに使い回しのページ（予約案内など。この端末に置く画像）。
+ * できた作品はカスタムで開いて直す。
+ */
+import type { Angle } from '../classify';
+import { docFromType, type ShotSet } from '../doc/autofill';
+import { builtinType } from '../doc/catalog';
+import { newDoc, newLayer, newPage } from '../doc/model';
+import { noteLayers, tight } from '../doc/note';
+import type { Doc, Layer, Page, PhotoLayer, TextLayer } from '../doc/types';
+import type { Patient } from '../dropbox';
+import { FONTS } from '../finish';
+import { idb, POST_PAGES_KEY, pruneImages } from '../manual/image-store';
+import * as MS from '../master';
+import { afterRounds, befores, host, S } from './state';
+
+const W = 1080, H = 1350;
+const NAVY = '#263c70', WHITE = '#ffffff';
+const SERIF = FONTS[0].css, SANS = FONTS[1].css;
+
+/** まだ書き換えていない文字。書き出す前に知らせる */
+const TODO = { catch: '見出しを入力', lead: '施術のポイントを入力', pre: '術前の気になる点', post1: '変化したところ', post2: '工夫したところ', proc: '術式を入力', price: '価格を入力', risk: 'リスクを入力' };
+
+/* ---------- 使い回しのページ（この端末だけ。患者の写真は入れない） ---------- */
+export interface FixedPage { src: string; w: number; h: number }
+export function fixedPages(): FixedPage[] {
+  try {
+    const a = JSON.parse(localStorage.getItem(POST_PAGES_KEY) ?? '[]');
+    return Array.isArray(a) ? a.filter((x) => typeof x?.src === 'string' && x.w > 0 && x.h > 0) : [];
+  } catch {
+    return [];
+  }
+}
+export const MAX_FIXED = 7;
+export async function addFixed(files: File[]): Promise<void> {
+  const list = fixedPages();
+  for (const f of files.slice(0, MAX_FIXED - list.length)) {
+    const c = await host.loadPhoto(f, 2160);
+    const src = `mimg:post-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+    await idb('readwrite', (s) => s.put(c.toDataURL('image/jpeg', 0.95), src));
+    list.push({ src, w: c.width, h: c.height });
+    localStorage.setItem(POST_PAGES_KEY, JSON.stringify(list));
+  }
+}
+export function dropFixed(src: string): void {
+  localStorage.setItem(POST_PAGES_KEY, JSON.stringify(fixedPages().filter((x) => x.src !== src)));
+  void pruneImages();
+}
+export const fixedUrl = (src: string) => idb<string | undefined>('readonly', (s) => s.get(src));
+
+/* ---------- 文字 ---------- */
+const text = (p: Page, init: Partial<TextLayer>) => tight(newLayer('text', p, { align: 'left', color: WHITE, weight: 500, lineHeight: 1.35, font: SANS, ...init }));
+/** 高さに収まるまで文字を小さくする */
+function fitIn(l: TextLayer, h: number): TextLayer {
+  let t = l;
+  while (t.h > h && t.size > 16) t = tight({ ...t, size: t.size - 1 });
+  return t;
+}
+interface Info { names: string; prices: string[]; risk: string }
+function info(p: Patient | null): Info {
+  const ms = p ? MS.matchProcedures(p.procedures) : [];
+  const rows = MS.matchedRows(ms);
+  const names = [...new Set(ms.map((m) => m.row?.name ?? m.token))];
+  const prices = names.map((n) => {
+    const r = rows.find((x) => x.name === n);
+    return `□ ${n}　${r?.price || (r?.monitor ? `モニター価格 ${r.monitor}` : TODO.price)}`;
+  });
+  const risk = [...new Set(rows.flatMap((r) => r.risk.split(/[、,，・\n]/)).map((x) => x.trim().replace(/。$/, '').replace(/(など|等)$/, '')).filter(Boolean))];
+  return { names: names.join('、') || TODO.proc, prices: prices.length ? prices : [`□ ${TODO.proc}　${TODO.price}`], risk: risk.length ? `${risk.join('、')}など` : TODO.risk };
+}
+
+/* ---------- ページ ---------- */
+/** その向きのペア。候補の中で、写真がいちばんそろっている向きを使う */
+function pair(shots: ShotSet, angles: Angle[], afterLabel: string, y: number, h: number): PhotoLayer[] {
+  const t = builtinType('face-pair')!;
+  const made = angles.map((a) => docFromType({ ...t, builtin: false, angles: [a] }, shots, { afterLabel, labelWord: 'en' }).pages[0].layers.filter((l): l is PhotoLayer => l.kind === 'photo'));
+  const full = (l: PhotoLayer[]) => l.filter((x) => x.shotId).length;
+  const best = made.reduce((a, b) => (full(b) > full(a) ? b : a));
+  return best.map((l) => ({ ...l, x: l.role === 'before' ? 0 : W / 2, y, w: W / 2, h }));
+}
+
+export function postDoc(p: Patient | null, shots: ShotSet, afterLabel: string): Doc {
+  const { names, prices, risk } = info(p);
+  const page = (f: (p: Page) => Layer[]): Page => {
+    const q = newPage(W, H, NAVY);
+    return { ...q, layers: f(q) };
+  };
+  const cover = page((q) => [
+    ...pair(shots, ['front'], afterLabel, 270, 1080),
+    fitIn(text(q, { text: TODO.catch, font: SERIF, x: 40, y: 20, w: 1000, size: 84, weight: 700, lineHeight: 1.2 }), 104),
+    newLayer('shape', q, { shape: 'rect', fill: WHITE, x: 0, y: 130, w: 250, h: 4 }),
+    fitIn(text(q, { text: TODO.lead, font: SERIF, x: 40, y: 146, w: 1000, size: 44, lineHeight: 1.25 }), 58),
+    fitIn(text(q, { text: `${p?.doctor ? `${p.doctor}による ` : ''}${names}`, x: 40, y: 212, w: 1000, size: 32, weight: 700, lineHeight: 1.25 }), 46),
+  ]);
+  const point = page((q) => [
+    ...pair(shots, ['obliqueL', 'obliqueR'], afterLabel, 120, 1080),
+    newLayer('logo', q, { logoId: 'yoko', color: WHITE, x: 290, y: 24, w: 500, h: 72 }),
+    ...noteLayers(q, TODO.pre, 40, 180),
+    ...noteLayers(q, TODO.post1, 760, 180),
+    ...noteLayers(q, TODO.post2, 760, 1060, 1, WHITE, true),
+    fitIn(text(q, { text: `${names}\nリスク　${risk}`, x: 30, y: 1210, w: 1020, size: 34, lineHeight: 1.3, lineSizes: { 1: 0.8 } }), 130),
+  ]);
+  const lines = ['・施術内容、価格（税込）', ...prices, '・施術に伴う有害事象（リスク）', risk];
+  const cost = page((q) => [
+    ...pair(shots, ['profileL', 'profileR'], afterLabel, 310, 1040),
+    fitIn(text(q, { text: lines.join('\n'), x: 30, y: 16, w: 1020, size: 34, lineHeight: 1.35, lineSizes: { 0: 0.88, [lines.length - 2]: 0.88, [lines.length - 1]: 0.88 } }), 282),
+  ]);
+  const fixed = fixedPages().map((f): Page => {
+    const q = newPage(W, H, WHITE);
+    const k = Math.min(W / f.w, H / f.h), w = Math.round(f.w * k), h = Math.round(f.h * k);
+    return { ...q, layers: [newLayer('image', q, { name: '使い回しのページ', src: f.src, x: (W - w) / 2, y: (H - h) / 2, w, h, locked: true })] };
+  });
+  return newDoc('manual', '症例投稿', { pages: [cover, point, cost, ...fixed], patientPath: p?.path, typeId: POST_TYPE });
+}
+export const POST_TYPE = 'post';
+
+/** いま読み込んである写真から作る（術後が 2 回分以上あれば、新しいほう） */
+export function postNow(): Doc {
+  const a = afterRounds().pop();
+  return postDoc(S.patient, { before: befores(), after: a?.r.shots ?? [] }, a?.r.label ?? 'AFTER');
+}
+
+/** 書き出す前に知らせること：書き換えていない文字、空の写真枠、価格・リスクの抜け */
+export function postGaps(d: Doc): string[] {
+  if (d.from.typeId !== POST_TYPE) return [];
+  const out: string[] = [];
+  d.pages.forEach((p, i) => {
+    for (const l of p.layers) {
+      if (l.hidden) continue;
+      if (l.kind === 'photo' && !l.shotId) out.push(`${i + 1} ページ：写真の枠が空いています`);
+      if (l.kind === 'text') for (const t of Object.values(TODO)) if (l.text.includes(t)) out.push(`${i + 1} ページ：「${t}」のままです`);
+    }
+  });
+  const all = d.pages.flatMap((p) => p.layers).map((l) => (l.kind === 'text' && !l.hidden ? l.text : '')).join('\n').normalize('NFKC');
+  if (!/\d[\d,]*\s*円|¥\s*\d|\d\s*万/.test(all) && !all.includes(TODO.price)) out.push('価格が入っていません');
+  if (!/リスク|副作用|有害事象/.test(all)) out.push('リスクが入っていません');
+  return [...new Set(out)];
+}

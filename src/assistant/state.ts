@@ -12,6 +12,7 @@ import * as dbx from '../dropbox';
 import * as PF from '../profile';
 import { drop, inTurn } from '../prefetch';
 import type { Part } from '../render';
+import { postOpen } from './post-key';
 import { toast } from '../ui/motion';
 import { fakeRound } from './sample-face';
 
@@ -68,12 +69,12 @@ export const setHost = (h: Host) => (host = h);
 
 /* ---------- 前回の入口と院（この端末が覚える） ---------- */
 const EKEY = 'aligne-entry-v1';
-/** TOP の入口。save（ダウンロード）は写真を取り出すだけで、作品は作らない */
-export type Entry = Mode | 'save';
+/** TOP の入口。save（ダウンロード）は写真を取り出すだけで、作品は作らない。post（守屋先生モード）は鍵を入れた端末だけに出る */
+export type Entry = Mode | 'save' | 'post';
 export const entry: { mode: Entry; clinicId: string; dropbox: boolean } = { mode: 'moriya', clinicId: '', dropbox: true };
 try {
   const e = JSON.parse(localStorage.getItem(EKEY) || '{}');
-  if (['moriya', 'assistant', 'manual', 'save'].includes(e.mode)) entry.mode = e.mode;
+  if (['moriya', 'assistant', 'manual', 'save'].includes(e.mode) || (e.mode === 'post' && postOpen())) entry.mode = e.mode;
   if (PF.clinics.some((c) => c.id === e.clinicId)) entry.clinicId = e.clinicId;
   if (e.dropbox === false) entry.dropbox = false;
 } catch {

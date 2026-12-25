@@ -13,6 +13,7 @@ import { want } from '../prefetch';
 import { giveFiles, shotsOf, withFull } from './files';
 import { thumbOf } from './parts';
 import { forgetMade } from './patient';
+import { postGaps } from './post';
 import { askSave } from './save-choice';
 import { allPhotos, ctx, host, roundShort, S } from './state';
 
@@ -74,6 +75,8 @@ export async function startManual(start: Start, back: () => void) {
     onChange: (doc) => want(shotsOf(allPhotos(doc).map((l) => l.shotId))),
     // canSaveToDropbox は渡さない（manual 側の小さなチェックは出さず、書き出しのあとにここで毎回聞く）
     async onExport(doc) {
+      const gaps = postGaps(doc);
+      if (gaps.length && !confirm(`まだ直していないところがあります。\n\n${gaps.slice(0, 8).join('\n')}${gaps.length > 8 ? `\nほか ${gaps.length - 8} 件` : ''}\n\nこのまま書き出しますか？`)) throw new DOMException('やめました', 'AbortError');
       await m.prepareImages(doc);
       const files = await withFull(allPhotos(doc).map((l) => l.shotId), () => {}, () => exportDoc(doc, m.manualCtx(ctx), 'image/jpeg'));
       const made = files.map((f) => new File([f.blob], f.name, { type: f.blob.type }));

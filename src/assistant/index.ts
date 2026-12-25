@@ -24,7 +24,7 @@ export function init(h: Host) {
     saveWork();
   });
 }
-export const mode = (): Mode => (entry.mode === 'save' ? 'moriya' : entry.mode);
+export const mode = (): Mode => (entry.mode === 'save' ? 'moriya' : entry.mode === 'post' ? 'manual' : entry.mode);
 /** ① で患者を読み込む前に、② の写真を手放す */
 export function release() {
   clearQuery();

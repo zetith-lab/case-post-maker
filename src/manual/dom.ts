@@ -13,6 +13,8 @@ const X: Record<string, string> = {
   rect: '<rect x="4" y="6" width="16" height="12" rx="1"/>',
   round: '<rect x="4" y="6" width="16" height="12" rx="4.5"/>',
   ellipse: '<circle cx="12" cy="12" r="8"/>',
+  triangle: '<path d="M12 5l8.500 14h-17z"/>',
+  note: '<rect x="3.5" y="4" width="13" height="7" rx="1.500"/><path d="M13 11l6 8.500"/>',
   line: '<path d="M4 12h16"/>',
   arrow: '<path d="M4 12h16M14 6l6 6-6 6"/>',
   chevron: '<path d="M9 5l7 7-7 7"/>',

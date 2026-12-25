@@ -124,12 +124,14 @@ export interface TextLayer extends LayerBase {
   bullet: 'none' | 'check' | 'dot';
   /** 一部の行だけ色を変える（行番号 → 色） */
   lineColors?: Record<number, string>;
+  /** 一部の行だけ大きさを変える（行番号 → size に対する倍率） */
+  lineSizes?: Record<number, number>;
   stroke?: { width: number; color: string } | null;
 }
 
 export interface ShapeLayer extends LayerBase {
   kind: 'shape';
-  shape: 'rect' | 'ellipse' | 'line' | 'arrow' | 'chevron';
+  shape: 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow' | 'chevron';
   fill: string | null;
   stroke: { width: number; color: string } | null;
   /** rect の角丸（px） */

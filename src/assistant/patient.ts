@@ -7,11 +7,12 @@ import { giveFiles } from './files';
 import { startManual } from './manual-bridge';
 import { bar, bindLoad, esc, loadLine, num, on, overlay, stepLoad, view } from './parts';
 import { openPhotos } from './photos';
+import { postNow } from './post';
 import { clearQuery, showTop } from './top';
 import { keepMade, openTypes, refreshTypes } from './types';
 import { applyWork, clinicName, dropWork, hasPhotos, host, loading, loadSessions, loadTypes, loadWork, reset, retry, roundWord, S, setEntry, useRoot } from './state';
 
-export type Dest = 'types' | 'manual';
+export type Dest = 'types' | 'manual' | 'post';
 const word = (s: dbx.Session) => roundWord(host.roundLabel(s.name, dbx.isBefore(s)));
 const ymd = (d: string) => {
   const [y, m, dd] = d.split('-').map(Number);
@@ -85,10 +86,10 @@ function draw(p: dbx.Patient) {
           const mine = (made ?? []).filter((c) => dbx.createdOf(c, dbx.isBefore(s) ? 'Before' : s.name));
           return `<button class="ses ${sel.has(i) ? 'on' : ''}" data-ses="${i}" aria-pressed="${sel.has(i)}" ${busy ? 'disabled' : ''}><span class="tick">${icon('check', 14)}</span><b>${esc(word(s))}</b><small>${num(s.files.length)} 枚</small><span>${mine.length ? `<small>作成済み ${ymd(mine[0].date)}${mine.length > 1 ? ` ほか ${mine.length - 1} 件` : ''}</small>` : ''}</span></button>`;
         })
-        .join('')}</div>${dest === 'types' ? '<small>術後を 2 回分以上選ぶと、写真の画面で切り替えられます</small>' : ''}` : '<span>写真がありません</span>'}
+        .join('')}</div>${dest === 'types' ? '<small>術後を 2 回分以上選ぶと、写真の画面で切り替えられます</small>' : dest === 'post' ? '<small>術後を 2 回分以上選ぶと、新しいほうを入れます。カスタムの画面で入れ替えられます</small>' : ''}` : '<span>写真がありません</span>'}
     </main><aside class="side"><h3>この患者の作成済み</h3>
       ${!made ? skeleton(2, 72) : made.length ? made.slice(0, 6).map((c, i) => `<button class="made" data-made="${i}"><span class="ims"><span class="m-skel" style="width:56px;height:72px"></span></span><span>${esc(c.what)}<small style="display:block">${esc(madeRound(c.round))}・${ymd(c.date)}・${c.count} 枚</small></span></button>`).join('') + `<small>押すと大きく表示し、そのままダウンロードできます${made.length > 6 ? `。ほかに ${made.length - 6} 件あります` : ''}</small>` : '<small>まだありません。書き出すと、ここに並びます</small>'}
-      <div class="end">${dest === 'manual' || !busy ? loadLine() : ''}${need && list.length ? `<small class="warn">${need}</small>` : ''}<button class="go" data-load ${need || busy ? 'disabled' : ''}>${same ? (dest === 'manual' ? '手動で組む' : '型を選ぶ') : `${picked.length} 回分（${n} 枚）を読み込む`}</button></div></aside></div>`);
+      <div class="end">${dest !== 'types' || !busy ? loadLine() : ''}${need && list.length ? `<small class="warn">${need}</small>` : ''}<button class="go" data-load ${need || busy ? 'disabled' : ''}>${same ? (dest === 'manual' ? '手動で組む' : dest === 'post' ? '投稿を作る' : '型を選ぶ') : `${picked.length} 回分（${n} 枚）を読み込む`}</button></div></aside></div>`);
   bindBack();
   bindLoad(root);
   on(root, '[data-ses]', (x) => {
@@ -109,6 +110,7 @@ function draw(p: dbx.Patient) {
 
 const next = (p: dbx.Patient) => {
   if (dest === 'types') return openTypes();
+  if (dest === 'post') return void startManual({ from: 'doc', doc: postNow() }, () => void openPatient(p, 'post'));
   void startManual({ from: 'blank' }, () => void openPatient(p, 'manual'));
 };
 
@@ -117,10 +119,12 @@ async function load(p: dbx.Patient, sel: dbx.Session[]) {
   clearQuery();
   const job = loadSessions(p, sel, stepLoad);
   host.pushRecent(p);
-  void MS.loadMaster();
+  const words = MS.loadMaster();
   if (dest === 'types') openTypes();
   else draw(p);
   if (!(await job)) return;
+  // 術式・価格・リスクを入れるので、術式マスタも待つ（読めなくても先へ進む）
+  if (dest === 'post') await words.catch(() => null);
   afterLoad();
 }
 function afterLoad() {

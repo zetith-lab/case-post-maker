@@ -36,6 +36,8 @@ interface Op {
   sx?: number;
   /** 文字の中心 → ベースライン */
   base: number;
+  /** この行の文字の大きさ（px） */
+  size: number;
   center: boolean;
 }
 
@@ -147,32 +149,36 @@ function wrap(src: Unit[], max: number, ls: number, g: CanvasRenderingContext2D)
 
 /** 文字の並びを決める */
 export function layoutText(layer: TextLayer): TextLayout {
-  const { size, vertical: v } = layer;
+  const { vertical: v } = layer;
   const ls = layer.letterSpacing || 0;
   const pad = layer.band?.padding ?? 0;
-  const g = measurer(`${layer.weight} ${size}px ${fontCss(layer.font)}`);
-  const base = inkBase(g.measureText('国'));
-  const lh = size * layer.lineHeight;
+  /** 行ごとに大きさが違うので、測る前に書体を合わせる */
+  const at = (size: number) => measurer(`${layer.weight} ${size}px ${fontCss(layer.font)}`);
   const bullet = layer.bullet !== 'none';
-  const indent = bullet ? size * 1.25 : 0;
-  // 行の進む方向に使える長さ
-  const room = Math.max(size, (v ? layer.h : layer.w) - pad * 2 - indent);
-
-  const rows: { us: Unit[]; first: boolean; last: boolean; color: string }[] = [];
+  const rows: { us: Unit[]; first: boolean; last: boolean; color: string; size: number; indent: number; room: number }[] = [];
   layer.text.replace(/\r\n?/g, '\n').split('\n').forEach((p, i) => {
+    const size = layer.size * (layer.lineSizes?.[i] ?? 1);
+    const g = at(size);
+    const indent = bullet ? size * 1.25 : 0;
+    // 行の進む方向に使える長さ
+    const room = Math.max(size, (v ? layer.h : layer.w) - pad * 2 - indent);
     const ls2 = wrap(units(p, v, size, ls, g), room, ls, g);
-    ls2.forEach((us, j) => rows.push({ us, first: j === 0, last: j === ls2.length - 1, color: layer.lineColors?.[i] ?? layer.color }));
+    ls2.forEach((us, j) => rows.push({ us, first: j === 0, last: j === ls2.length - 1, color: layer.lineColors?.[i] ?? layer.color, size, indent, room }));
   });
 
-  const block = rows.length * lh;
-  const longest = Math.max(0, ...rows.map((r) => (r.us.length ? sum(r.us) - ls : 0)));
-  const along = longest + indent + pad * 2;
+  const block = rows.reduce((n, r) => n + r.size * layer.lineHeight, 0);
+  const along = Math.max(0, ...rows.map((r) => (r.us.length ? sum(r.us) - ls : 0) + r.indent)) + pad * 2;
   const across = block + pad * 2;
   // 帯があるときは箱の中央に、ないときは上（縦書きは右）から
   const slack = layer.band ? Math.max(0, ((v ? layer.w : layer.h) - across) / 2) : 0;
 
   const ops: Op[] = [];
-  rows.forEach((r, i) => {
+  let from = pad + slack;
+  rows.forEach((r) => {
+    const { size, indent, room } = r;
+    const g = at(size);
+    const base = inkBase(g.measureText('国'));
+    const lh = size * layer.lineHeight;
     const len = r.us.length ? sum(r.us) - ls : 0;
     const free = room - len;
     let p = pad + indent;
@@ -181,11 +187,12 @@ export function layoutText(layer: TextLayer): TextLayout {
     else if (layer.align === 'right') p += free;
     else if (layer.align === 'justify' && !r.last && r.us.length > 1 && free > 0) gap = free / (r.us.length - 1);
     // 行の中心（横書きは y、縦書きは x）
-    const mid = pad + slack + (i + 0.5) * lh;
+    const mid = from + lh / 2;
+    from += lh;
     const cx = v ? layer.w - mid : 0;
     if (bullet && r.first && r.us.length) {
       const q = p - indent + size * 0.5;
-      ops.push({ kind: layer.bullet === 'check' ? 'check' : 'dot', t: '', x: v ? cx : q, y: v ? q : mid, color: r.color, base: 0, center: true });
+      ops.push({ kind: layer.bullet === 'check' ? 'check' : 'dot', t: '', x: v ? cx : q, y: v ? q : mid, color: r.color, base: 0, center: true, size });
     }
     for (const u of r.us) {
       if (!u.space) {
@@ -195,22 +202,22 @@ export function layoutText(layer: TextLayer): TextLayout {
           if (ls && n.length > 1) {
             let x = p;
             for (const t of n) {
-              ops.push({ kind: 'text', t, x, y: mid, color: r.color, base, center: false });
+              ops.push({ kind: 'text', t, x, y: mid, color: r.color, base, center: false, size });
               x += g.measureText(t).width + ls;
             }
-          } else ops.push({ kind: 'text', t: u.t, x: p, y: mid, color: r.color, base, center: false });
+          } else ops.push({ kind: 'text', t: u.t, x: p, y: mid, color: r.color, base, center: false, size });
         } else if (u.how === 'up') {
           const s = PUNCT.has(u.t) ? 0.6 : SMALL.has(u.t) ? 0.1 : 0;
-          ops.push({ kind: 'text', t: u.t, x: cx + s * size, y: p + size / 2 - s * size, color: r.color, base, center: true });
+          ops.push({ kind: 'text', t: u.t, x: cx + s * size, y: p + size / 2 - s * size, color: r.color, base, center: true, size });
         } else if (u.how === 'tcy') {
           const w = g.measureText(u.t).width;
-          ops.push({ kind: 'text', t: u.t, x: cx, y: p + size / 2, color: r.color, sx: Math.min(1, (size * 0.96) / w), base, center: true });
+          ops.push({ kind: 'text', t: u.t, x: cx, y: p + size / 2, color: r.color, sx: Math.min(1, (size * 0.96) / w), base, center: true, size });
         } else {
           const parts = ls && n.length > 1 ? n : [u.t];
           let y = p;
           for (const t of parts) {
             const m = g.measureText(t);
-            ops.push({ kind: 'text', t, x: cx, y: y + m.width / 2, color: r.color, rot: true, flip: FLIP.has(t), base: MID.has(t) ? inkBase(m) : base, center: true });
+            ops.push({ kind: 'text', t, x: cx, y: y + m.width / 2, color: r.color, rot: true, flip: FLIP.has(t), base: MID.has(t) ? inkBase(m) : base, center: true, size });
             y += m.width + ls;
           }
         }
@@ -229,7 +236,7 @@ export function measureText(layer: TextLayer): { w: number; h: number; lines: nu
 
 /** 文字レイヤーを描く（原点は箱の左上） */
 export function drawText(c: CanvasRenderingContext2D, layer: TextLayer) {
-  const { size, band, stroke } = layer;
+  const { band, stroke } = layer;
   const L = layoutText(layer);
   c.save();
   if (band) {
@@ -237,7 +244,6 @@ export function drawText(c: CanvasRenderingContext2D, layer: TextLayer) {
     roundRect(c, 0, 0, layer.w, layer.h, Math.max(0, band.radius));
     c.fill();
   }
-  c.font = `${layer.weight} ${size}px ${fontCss(layer.font)}`;
   c.textBaseline = 'alphabetic';
   c.lineJoin = 'round';
   c.lineCap = 'round';
@@ -245,7 +251,9 @@ export function drawText(c: CanvasRenderingContext2D, layer: TextLayer) {
     const color = outline ? stroke!.color : o.color;
     c.fillStyle = color;
     c.strokeStyle = color;
+    const { size } = o;
     c.save();
+    c.font = `${layer.weight} ${size}px ${fontCss(layer.font)}`;
     c.translate(o.x, o.y);
     if (o.kind === 'check') {
       // ✓ は書体によって形が変わる（絵文字になる端末もある）ので線で描く

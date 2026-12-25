@@ -6,10 +6,13 @@ import * as dbx from '../dropbox';
 import { feedbackBtn } from '../feedback';
 import { icon } from '../icons';
 import * as PF from '../profile';
+import { toast } from '../ui/motion';
 import { startManual } from './manual-bridge';
 import { esc, num, on, pic, put, view } from './parts';
 import { openManage } from './manage';
 import { openPatient } from './patient';
+import { addFixed, dropFixed, fixedPages, fixedUrl, MAX_FIXED, postNow } from './post';
+import { askKey, knocked, postOpen } from './post-key';
 import { openSave } from './save';
 import { entry, host, loadSample, loadWork, reset, roundWord, S, sampleDoc, sampleLabel, sampleReady, setEntry, useRoot, type Entry, type Mode, type Recent } from './state';
 
@@ -17,6 +20,7 @@ const ENT: Record<Entry, [title: string, sub: string, flow: string[]]> = {
   moriya: ['シンプル', '投稿用の比較ペアや表紙と、投稿の依頼文を作る', ['撮影回', '目的', '写真', '仕上げ', '書き出し・依頼文']],
   assistant: ['アシスタント', '院の Canva の写真欄に合う大きさで、写真だけ出す', ['撮影回', '型', '写真', '書き出し・術式名のコピー']],
   manual: ['カスタム', 'テキスト・図形・ロゴ・ページまで、自分で組む', ['撮影回', 'テキストや図形を置く', '書き出し']],
+  post: ['守屋先生', '症例投稿を、写真・術式・価格が入った状態から作る', ['撮影回', '文字を直す', '書き出し']],
   save: ['ダウンロード', '元の写真や作成済みの画像を、そのまま保存する', ['撮影回', '写真', '保存']],
 };
 let query = '';
@@ -26,7 +30,7 @@ let who = '';
 /** 入口の絵は毎回同じなので、1 度だけ作る */
 const arts = new Map<Mode, { doc: Doc; pages: number }>();
 function art(m: Entry): string {
-  if (m === 'save') return '';
+  if (m === 'save' || m === 'post') return '';
   // 見本は院の患者の写真。そろうまで（ログイン前も）絵は出さない
   if (!sampleReady()) return '';
   let a = arts.get(m);
@@ -60,7 +64,7 @@ function workOf(p: dbx.Patient): { mode: 'moriya' | 'assistant'; at: string; tex
   return m && { mode: 'moriya', at: m.at, text: `シンプル・${m.text}` };
 }
 const resume = (p: dbx.Patient, mode: 'moriya' | 'assistant') => (mode === 'moriya' ? host.go.moriya(p, true) : openPatient(p, 'types', true));
-const open = (p: dbx.Patient) => (entry.mode === 'save' ? void openSave(p) : entry.mode === 'moriya' ? host.go.moriya(p) : openPatient(p, entry.mode === 'manual' ? 'manual' : 'types'));
+const open = (p: dbx.Patient) => (entry.mode === 'save' ? void openSave(p) : entry.mode === 'moriya' ? host.go.moriya(p) : openPatient(p, entry.mode === 'manual' ? 'manual' : entry.mode === 'post' ? 'post' : 'types'));
 
 export function showTop(error = '') {
   // 読み込みの途中で TOP に戻ったら、そこでやめる
@@ -95,17 +99,23 @@ export function showTop(error = '') {
         <div class="hd" style="align-items:center"><span><b>${esc(r.p.kana || '—')}</b>　<small class="num">${esc(r.p.karte)}</small><small style="display:block">${esc(w.text)}</small></span><button class="go" data-cont>続きから</button></div></div>`;
     }
     if (m === 'save') return '';
+    if (m === 'post') {
+      const f = fixedPages();
+      return `<div><h3>使い回しのページ</h3><small>予約案内やキャンペーンの画像。4 ページ目から、この順に入ります。この端末だけに置きます</small></div>
+        <div class="fixed">${f.map((x, i) => `<span><img data-fx="${esc(x.src)}" alt="${i + 4} ページ目"><small>${i + 4}</small><button class="ic" data-undo="${esc(x.src)}" aria-label="${i + 4} ページ目を外す">${icon('close', 16)}</button></span>`).join('')}${f.length < MAX_FIXED ? `<label class="add">${icon('plus', 20)}<small>画像を足す</small><input type="file" accept="image/*" multiple data-fix></label>` : ''}</div>
+        <div class="ch"><button data-man="post">${icon('layers', 18)}写真なしでひな形を開く</button></div>`;
+    }
     return `<div class="hd"><h3>写真なしで始める</h3></div>
       <div class="ch"><button data-man="blank">${icon('plus', 18)}白紙のページ</button><button data-man="template">${icon('layers', 18)}テンプレートから</button><button data-man="cases">${icon('grid', 18)}複数症例を並べる</button></div>`;
   };
   const last = (r: Recent) => (m === 'assistant' ? r.lastA : m === 'moriya' ? r.last : '') ?? '';
   const row = (r: Recent, i: number) => {
-    const w = m === 'manual' || m === 'save' ? null : workOf(r.p);
+    const w = m === 'manual' || m === 'save' || m === 'post' ? null : workOf(r.p);
     return `<div class="row"><button data-recent="${i}"><b>${esc(r.p.kana || '—')}</b>　<small class="num" style="display:inline">${esc(r.p.karte)}</small>
         <small>${esc([dbx.clinicLabel(r.p.clinic), r.p.doctor, r.p.procedures.replace(/_/g, '・')].filter(Boolean).join('・'))}</small></button>
       ${w ? `<button class="row-b" data-resume="${i}"><b>続きから</b><small>${host.dateLabel(w.at)}・${esc(w.text)}</small></button>` : `<span>${host.dateLabel(r.at)}<small>${esc(last(r))}</small></span>`}</div>`;
   };
-  const local = m === 'save' ? '' : `<button class="ln s" data-local>${icon('photos', 18)}端末の写真から作る</button>`;
+  const local = m === 'save' || m === 'post' ? '' : `<button class="ln s" data-local>${icon('photos', 18)}端末の写真から作る</button>`;
   const stock = host.stockCount();
   const find = !logged
     ? `<div class="srch" style="display:grid;gap:12px;justify-items:start"><h3>患者を探す</h3><span>Dropbox の症例写真フォルダから探します。最初に一度だけログインが必要です</span>
@@ -120,9 +130,9 @@ export function showTop(error = '') {
         <div class="rows" style="margin-top:-8px">${recent.length ? recent.map(row).join('') : '<small>まだありません。開いた患者が、ここに並びます</small>'}</div>`;
   const offPrompt = !logged && m === 'moriya' ? `<button class="ln s" data-prompt>${icon('text', 18)}依頼文だけ作る</button>` : '';
 
-  const root = view('top', () => `<header class="bar"><div class="bar-l"><img src="${host.base}icons/icon-192.png" alt="" width="28" height="28" style="margin-left:8px;border-radius:6px"><b style="font-size:16px">Aligne</b></div><span></span>
+  const root = view('top', () => `<header class="bar"><div class="bar-l" data-logo><img src="${host.base}icons/icon-192.png" alt="" width="28" height="28" style="margin-left:8px;border-radius:6px"><b style="font-size:16px">Aligne</b></div><span></span>
       <div class="bar-r"><small id="who" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${logged ? who : ''}</small>${logged ? `<button class="ic" data-logout aria-label="Dropbox からログアウト">${icon('logout')}</button>` : ''}${feedbackBtn().replace('class="ib"', 'class="ic"')}</div></header>
-    <div class="top2"><nav class="ents" aria-label="作り方">${ent('moriya')}${ent('assistant')}${ent('manual')}${ent('save')}
+    <div class="top2"><nav class="ents" aria-label="作り方">${ent('moriya')}${ent('assistant')}${ent('manual')}${postOpen() ? ent('post') : ''}${ent('save')}
       <div class="sets"><button data-set="types">型</button><button data-set="master">術式マスタ</button><button data-set="templates">テンプレート</button><button data-set="logos">ロゴ・素材</button></div></nav>
     <main class="desk ${first ? 'wait' : ''}">${head()}${host.models() === 'loading' ? '<small>顔の解析を準備中です（初回だけ少し時間がかかります）</small>' : ''}${host.models() === 'error' ? warn('解析の準備に失敗しました。ネットにつないで再読み込みしてください。') : ''}${error && !noRoot ? warn(error) : ''}
       ${find}${offPrompt}
@@ -136,10 +146,40 @@ export function showTop(error = '') {
     showTop();
     host.app.querySelector<HTMLElement>('.ent.on')?.focus();
   });
+  root.querySelector<HTMLElement>('[data-logo]')!.onclick = () => {
+    if (!knocked()) return;
+    void askKey(() => {
+      setEntry({ mode: postOpen() ? 'post' : entry.mode === 'post' ? 'moriya' : entry.mode });
+      if (root.isConnected) showTop();
+    });
+  };
+  root.querySelectorAll<HTMLImageElement>('[data-fx]').forEach((i) => void fixedUrl(i.dataset.fx!).then((u) => u && (i.src = u)).catch(() => {}));
+  on(root, '[data-undo]', (b) => {
+    if (!confirm('このページを外しますか？\n画像はこの端末から消えます。元の画像はそのままです。')) return;
+    dropFixed(b.dataset.undo!);
+    showTop();
+  });
+  const fix = root.querySelector<HTMLInputElement>('[data-fix]');
+  if (fix)
+    fix.onchange = async () => {
+      const over = fix.files!.length - (MAX_FIXED - fixedPages().length);
+      try {
+        await addFixed([...fix.files!]);
+        if (over > 0) toast(`使い回しのページは ${MAX_FIXED} 枚までです。${over} 枚は入れていません`, { ms: 5000 });
+      } catch (e) {
+        console.error(e);
+        toast('画像を入れられませんでした。端末の空きを確かめて、もう一度選んでください', { error: true, ms: 5000 });
+      }
+      if (root.isConnected) showTop();
+    };
   on(root, '[data-clinic]', (b) => (setEntry({ clinicId: b.dataset.clinic! }), showTop()));
   on(root, '[data-cont]', () => host.go.moriya(recent.find((x) => host.moriyaWork(x.p.path))!.p, true));
   on(root, '[data-man]', (b) => {
     const k = b.dataset.man;
+    if (k === 'post') {
+      if (S.patient || S.rounds.length) reset(null, []);
+      return void startManual({ from: 'doc', doc: postNow() }, showTop);
+    }
     void startManual(k === 'template' ? { from: 'template' } : k === 'cases' ? { from: 'cases', cases: [{}, {}] } : { from: 'blank' }, showTop);
   });
   on(root, '[data-recent]', (b) => open(recent[Number(b.dataset.recent)].p));

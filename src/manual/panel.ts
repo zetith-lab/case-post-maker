@@ -31,7 +31,7 @@ const MORE_FONTS = [
   { label: '筆記体', css: '"Snell Roundhand", "Savoye LET", cursive' },
   { label: 'Didot', css: 'Didot, "Bodoni 72", "Hiragino Mincho ProN", serif' },
 ];
-const SHAPE_NAME = { rect: '四角', ellipse: '丸', line: '線', arrow: '矢印', chevron: '›' } as const;
+const SHAPE_NAME = { rect: '四角', ellipse: '丸', triangle: '三角', line: '線', arrow: '矢印', chevron: '›' } as const;
 export function layerName(l: Layer): string {
   if (l.name) return l.name;
   if (l.kind === 'text') return l.text.trim().split('\n')[0].slice(0, 20) || 'テキスト';
@@ -169,10 +169,11 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       ${seg('行の頭', 'bullet', l.bullet, [['none', 'なし'], ['check', '✓'], ['dot', '・']])}
       ${slider('行の間隔', 'lineHeight', l.lineHeight, 0.8, 3, 0.05)}
       ${slider('文字の間隔', 'letterSpacing', l.letterSpacing, -10, 60)}`) +
-      sec('band', 'band', '帯・縁取り', `文字の後ろの帯・文字の線${many ? '・行ごとの色' : ''}`, list(l.band && `${dot(l.band.color)}帯`, l.stroke && '縁取り', l.lineColors && Object.keys(l.lineColors).length > 0 && '行ごとの色') || 'なし', `
+      sec('band', 'band', '帯・縁取り', `文字の後ろの帯・文字の線${many ? '・行ごとの大きさと色' : ''}`, list(l.band && `${dot(l.band.color)}帯`, l.stroke && '縁取り', l.lineColors && Object.keys(l.lineColors).length > 0 && '行ごとの色', l.lineSizes && Object.keys(l.lineSizes).length > 0 && '行ごとの大きさ') || 'なし', `
       ${tgl('帯を付ける', 'band', !!l.band)}${l.band ? colors('帯の色', 'band.color', l.band.color) + slider('余白', 'band.padding', l.band.padding, 0, 120) + slider('角の丸み', 'band.radius', l.band.radius, 0, 120) : ''}
       ${tgl('縁取り（文字の線）', 'stroke', !!l.stroke)}${l.stroke ? colors('縁の色', 'stroke.color', l.stroke.color) + slider('縁の太さ', 'stroke.width', l.stroke.width, 1, 40) : ''}
-      ${many ? `<p class="mn-sub">行ごとの色</p>${lines.map((t, i) => colors(esc(t.slice(0, 5) || `${i + 1} 行目`), `lineColors.${i}`, l.lineColors?.[i] ?? null, '文字の色と同じ')).join('')}` : ''}`)
+      ${many ? `<p class="mn-sub">行ごとの大きさ（%）</p>${lines.map((t, i) => slider(esc(t.slice(0, 5) || `${i + 1} 行目`), `lineSizes.${i}`, Math.round((l.lineSizes?.[i] ?? 1) * 100), 40, 250)).join('')}
+      <p class="mn-sub">行ごとの色</p>${lines.map((t, i) => colors(esc(t.slice(0, 5) || `${i + 1} 行目`), `lineColors.${i}`, l.lineColors?.[i] ?? null, '文字の色と同じ')).join('')}` : ''}`)
     );
   };
 
@@ -373,6 +374,13 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       if (v == null) delete c[i];
       else c[i] = String(v);
       return { ...l, lineColors: c };
+    }
+    if (f.startsWith('lineSizes.') && l.kind === 'text') {
+      const c = { ...l.lineSizes };
+      const i = Number(f.split('.')[1]);
+      if (Number(v) === 100) delete c[i];
+      else c[i] = Number(v) / 100;
+      return fitText({ ...l, lineSizes: c });
     }
     if (f === 'vertical' && l.kind === 'text' && v !== l.vertical) {
       // 向きを変えたら、箱の縦と横を入れ替える
