@@ -3,7 +3,7 @@
  * 1 = 表紙、2 = 解説（写真の上に説明と線）、3 = 費用とリスク、そのあとに使い回しのページ（予約案内など。この端末に置く画像）。
  * できた作品はカスタムで開いて直す。
  */
-import type { Angle } from '../classify';
+import { boardPenalty, type Angle, type Shot } from '../classify';
 import { docFromType, type ShotSet } from '../doc/autofill';
 import { builtinType } from '../doc/catalog';
 import { newDoc, newLayer, newPage } from '../doc/model';
@@ -20,7 +20,7 @@ const NAVY = '#263c70', WHITE = '#ffffff';
 const SERIF = FONTS[0].css, SANS = FONTS[1].css;
 
 /** まだ書き換えていない文字。書き出す前に知らせる */
-export const TODO = { catch: '見出しを入力', lead: '施術のポイントを入力', pre: '術前の気になる点', post1: '変化したところ', post2: '工夫したところ', proc: '術式を入力', price: '価格を入力', risk: 'リスクを入力' };
+export const TODO = { label: '施術名を入力', catch: '見出しを入力', pre: '術前の気になる点', post1: '変化したところ', post2: '工夫したところ', proc: '術式を入力', price: '価格を入力', risk: 'リスクを入力' };
 
 /* ---------- 使い回しのページ（この端末だけ。患者の写真は入れない） ---------- */
 export interface FixedPage { src: string; w: number; h: number }
@@ -50,8 +50,8 @@ export function dropFixed(src: string): void {
 export const fixedUrl = (src: string) => idb<string | undefined>('readonly', (s) => s.get(src));
 
 /* ---------- 文字 ---------- */
-/** 表紙の見出しとポイントの、はじめの大きさと、収める高さ */
-export const SIZE = { title: { size: 84, h: 104 }, lead: { size: 44, h: 58 } };
+/** 表紙の見出しの、はじめの大きさと、収める高さ */
+export const SIZE = { title: { size: 48, h: 62 } };
 const text = (p: Page, init: Partial<TextLayer>) => tight(newLayer('text', p, { align: 'left', color: WHITE, weight: 500, lineHeight: 1.35, font: SANS, ...init }));
 /** 高さに収まるまで文字を小さくする */
 export function fitIn(l: TextLayer, h: number): TextLayer {
@@ -72,13 +72,18 @@ export function info(p: Patient | null): Info {
   return { names: names.join('、') || TODO.proc, prices: prices.length ? prices : [`□ ${TODO.proc}　${TODO.price}`], risk: risk.length ? `${risk.join('、')}など` : TODO.risk };
 }
 
+/** 表紙のいちばん上の文字。鼻の施術はまとめて「鼻整形」、ほかは術式名のまま ＋ でつなぐ */
+const coverLabel = (names: string) => (names === TODO.proc ? TODO.label : [...new Set(names.split('、').map((n) => (/鼻|貴族|猫/.test(n) ? '鼻整形' : n)))].join('＋'));
+
 /* ---------- ページ ---------- */
-/** その向きのペア。候補の中で、写真がいちばんそろっている向きを使う */
+/** その向きのペア。候補の中で、写真がいちばんそろっている向きを使う（同じなら、記録ボード入りや横倒しの少ないほう） */
 function pair(shots: ShotSet, angles: Angle[], afterLabel: string, y: number, h: number): PhotoLayer[] {
   const t = builtinType('face-pair')!;
   const made = angles.map((a) => docFromType({ ...t, builtin: false, angles: [a] }, shots, { afterLabel, labelWord: 'en' }).pages[0].layers.filter((l): l is PhotoLayer => l.kind === 'photo'));
   const full = (l: PhotoLayer[]) => l.filter((x) => x.shotId).length;
-  const best = made.reduce((a, b) => (full(b) > full(a) ? b : a));
+  const of = new Map<string, Shot>([...shots.before, ...shots.after].map((s) => [s.id, s]));
+  const bad = (l: PhotoLayer[]) => l.reduce((n, x) => n + (of.has(x.shotId ?? '') ? boardPenalty(of.get(x.shotId!)!) : 0), 0);
+  const best = made.reduce((a, b) => (full(b) > full(a) || (full(b) === full(a) && bad(b) < bad(a)) ? b : a));
   return best.map((l) => ({ ...l, x: l.role === 'before' ? 0 : W / 2, y, w: W / 2, h }));
 }
 
@@ -90,9 +95,9 @@ export function postDoc(p: Patient | null, shots: ShotSet, afterLabel: string): 
   };
   const cover = page((q) => [
     ...pair(shots, ['front'], afterLabel, 270, 1080),
-    fitIn(text(q, { text: TODO.catch, font: SERIF, x: 40, y: 20, w: 1000, size: SIZE.title.size, weight: 700, lineHeight: 1.2 }), SIZE.title.h),
+    fitIn(text(q, { text: coverLabel(names), x: 40, y: 18, w: 1000, size: 76, weight: 700, lineHeight: 1.2 }), 104),
     newLayer('shape', q, { shape: 'rect', fill: WHITE, x: 0, y: 130, w: 250, h: 4 }),
-    fitIn(text(q, { text: TODO.lead, font: SERIF, x: 40, y: 146, w: 1000, size: SIZE.lead.size, lineHeight: 1.25 }), SIZE.lead.h),
+    fitIn(text(q, { text: TODO.catch, font: SERIF, x: 40, y: 146, w: 1000, size: SIZE.title.size, lineHeight: 1.25 }), SIZE.title.h),
     fitIn(text(q, { text: `${p?.doctor ? `${p.doctor}による ` : ''}${names}`, x: 40, y: 212, w: 1000, size: 32, weight: 700, lineHeight: 1.25 }), 46),
   ]);
   const point = page((q) => [

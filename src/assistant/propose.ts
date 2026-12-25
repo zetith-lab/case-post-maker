@@ -132,7 +132,7 @@ export function proposer(start: Doc) {
       const put = (k: number) => {
         const r = talk.replies[talk.i];
         const x = applyPlan(doc.get(), places, r.plans[k], r.notes);
-        if (x.missing.includes('title') && x.missing.includes('lead')) return say('表紙の見出しとポイントが見つかりません。消した場合は、文章をコピーして貼ってください', true);
+        if (x.missing.includes('title')) return say('表紙の見出しが見つかりません。消した場合は、「取り消す」で戻してから選んでください', true);
         places = x.places;
         doc.set(x.doc);
         s.close();
@@ -150,7 +150,7 @@ export function proposer(start: Doc) {
       const result = (r: Reply) => {
         const notes = [r.notes.pre, r.notes.post1, r.notes.post2].filter(Boolean);
         return `<section class="pt-out"><div class="pt-h"><b>提案</b>${talk.replies.length > 1 ? `<span class="pt-n"><button class="mn-ib" data-go="-1" aria-label="前の提案" ${talk.i ? '' : 'disabled'}>‹</button>${talk.i + 1} / ${talk.replies.length}<button class="mn-ib" data-go="1" aria-label="次の提案" ${talk.i < talk.replies.length - 1 ? '' : 'disabled'}>›</button></span>` : ''}</div>
-          ${r.plans.map((x, k) => `<div class="pt-c"><div><b>${esc(x.title)}</b><p>${esc(x.lead)}</p>${warn(`${x.title}\n${x.lead}`)}</div><button class="mn-btn" data-put="${k}">この案を入れる</button></div>`).join('')}
+          ${r.plans.map((x, k) => `<div class="pt-c"><div><b>${esc(x.title)}</b>${warn(x.title)}</div><button class="mn-btn" data-put="${k}">この案を入れる</button></div>`).join('')}
           ${notes.length ? `<p class="pt-notes">2 ページ目の説明：${esc(notes.join(' ／ '))}</p>${warn(notes.join('\n'))}` : ''}
           ${r.caption ? `<div class="pt-h"><b>キャプション</b><button class="mn-btn" data-cap>${ic('copy', 18)}コピー</button></div><div class="pt-cap">${esc(r.caption)}</div>${warn(r.caption)}` : ''}
           <div class="pt-f"><span>直してほしいこと</span><div class="pt-q">${['もう少しやわらかく', '短く', '別の方向の案を'].map((t) => `<button data-q="${t}">${t}</button>`).join('')}</div><textarea data-fix rows="2" aria-label="直してほしいこと" placeholder="例：案2の見出しを、もう少し上品に">${esc(talk.fix)}</textarea></div>

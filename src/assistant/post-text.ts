@@ -14,7 +14,7 @@ export const GUIDE_FILE = '守屋先生モード_文章.json';
 export interface Ask {
   procedures: string; progress: string; sex: '女性' | '男性'; scope: '全顔モニター' | '部分モニター'; revision: boolean; concern: string; comment: string; english: boolean;
 }
-export interface Plan { title: string; lead: string }
+export interface Plan { title: string }
 export interface Reply { raw: string; plans: Plan[]; notes: { pre: string; post1: string; post2: string }; caption: string }
 
 /** 院の決まりを Dropbox に置いていないときに使う、一般的な決まり */
@@ -30,14 +30,11 @@ const FORMAT = `# 守ること
 # 答え方
 次の形だけで答える。前置き、説明、飾りの記号は付けない。
 [案1]
-見出し：全角12文字以内
-ポイント：全角22文字以内
+見出し：表紙の一番目立つ一文。全角20文字以内
 [案2]
 見出し：
-ポイント：
 [案3]
 見出し：
-ポイント：
 [説明]
 術前：術前の気になる点を全角9文字以内
 変化：変化したところを全角9文字以内
@@ -91,7 +88,7 @@ export function parse(raw: string): Reply | null {
   const at = [...t.matchAll(re)];
   at.forEach((m, i) => (part[m[1].normalize('NFKC').replace(/\s/g, '')] ??= t.slice(m.index! + m[0].length, at[i + 1]?.index ?? t.length).trim()));
   const get = (s: string | undefined, k: string) => (s?.match(new RegExp(`^[ \\t・-]*${k}[ \\t]*[：:][ \\t]*(.+)$`, 'm'))?.[1] ?? '').trim().replace(/^[「『](.*)[」』]$/, '$1');
-  const plans = Object.keys(part).filter((k) => k.startsWith('案')).map((k) => ({ title: get(part[k], '見出し'), lead: get(part[k], 'ポイント') })).filter((x) => x.title);
+  const plans = Object.keys(part).filter((k) => k.startsWith('案')).map((k) => ({ title: get(part[k], '見出し') })).filter((x) => x.title);
   if (!plans.length) return null;
   return { raw: raw.trim(), plans, notes: { pre: get(part['説明'], '術前'), post1: get(part['説明'], '変化'), post2: get(part['説明'], '工夫') }, caption: part['キャプション'] ?? '' };
 }
@@ -101,8 +98,8 @@ const RISKY = /最高|最大限|No\.?\s*1|ナンバーワン|日本一|世界一
 export const risky = (s: string): string[] => [...new Set(s.normalize('NFKC').match(RISKY) ?? [])];
 
 /* ---------- ひな形に入れる ---------- */
-export type Slot = 'title' | 'lead' | 'pre' | 'post1' | 'post2';
-const HINT: Record<Slot, string> = { title: TODO.catch, lead: TODO.lead, pre: TODO.pre, post1: TODO.post1, post2: TODO.post2 };
+export type Slot = 'title' | 'pre' | 'post1' | 'post2';
+const HINT: Record<Slot, string> = { title: TODO.catch, pre: TODO.pre, post1: TODO.post1, post2: TODO.post2 };
 export interface Place { id: string; put: string; size: number }
 export type Places = Partial<Record<Slot, Place>>;
 
@@ -116,25 +113,25 @@ export function findPlaces(d: Doc): Places {
   return out;
 }
 /**
- * 案を作品に入れる。見出しとポイントは選んだ案に置きかえる。
+ * 案を作品に入れる。見出しは選んだ案に置きかえる。
  * 説明は、先生が書きかえていたら触らない（ひな形のまま、または前の案のままのときだけ入れる）。
  */
 export function applyPlan(d: Doc, places: Places, plan: Plan, notes: Reply['notes']): { doc: Doc; places: Places; missing: Slot[]; kept: Slot[] } {
-  const want: Record<Slot, string> = { title: plan.title, lead: plan.lead, pre: notes.pre, post1: notes.post1, post2: notes.post2 };
+  const want: Record<Slot, string> = { title: plan.title, pre: notes.pre, post1: notes.post1, post2: notes.post2 };
   const next: Places = { ...places }, kept: Slot[] = [];
   const done = new Set<Slot>();
   const swap = (l: Layer): Layer => {
     const k = (Object.keys(places) as Slot[]).find((x) => places[x]!.id === l.id);
     if (!k || l.kind !== 'text') return l;
     done.add(k);
-    const at = places[k]!, main = k === 'title' || k === 'lead';
+    const at = places[k]!, main = k === 'title';
     if (!want[k]) return l;
     if (!main && l.text !== at.put) return kept.push(k), l;
     let t: TextLayer = { ...l, text: want[k] };
     if (main) {
       // 先生が大きさを変えていなければ、ひな形の大きさから入れ直す
-      if (l.size === at.size) t.size = SIZE[k].size;
-      t = fitIn(tight(t), SIZE[k].h);
+      if (l.size === at.size) t.size = SIZE.title.size;
+      t = fitIn(tight(t), SIZE.title.h);
     } else {
       t = tight(t);
       // 線が下に付く説明は、下の端を動かさない（長くなっても線に重ならない）

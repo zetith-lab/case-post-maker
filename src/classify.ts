@@ -98,7 +98,16 @@ export function hasBoard(s: Shot): boolean {
 }
 /** 記録ボード入りの写真を選ぶ順で後ろにするための足し点 */
 const BOARD_PENALTY = 1000;
-export const boardPenalty = (s: Shot) => (hasBoard(s) ? BOARD_PENALTY : 0);
+export const boardPenalty = (s: Shot) => (hasBoard(s) ? BOARD_PENALTY : 0) + (lying(s) ? BOARD_PENALTY : 0);
+/**
+ * 起こしたあとも、顔が横倒し・逆さまのままに見えるか（目から口への向きが真下から 50° より外）。まっすぐな写真は実写で 22° まで。
+ * 向きの分類も当てにならないので、ほかに写真があれば選ばない
+ */
+export function lying({ a }: Shot): boolean {
+  if (!a.faceFound || a.kp.length < 4) return false;
+  const [r, l, , m] = a.kp;
+  return Math.abs(Math.atan2(m.x - (r.x + l.x) / 2, m.y - (r.y + l.y) / 2)) > (50 * Math.PI) / 180;
+}
 
 /**
  * 額からあごまで写っているか。寄って撮った写真は、額が写真の上の端・あごが下の端より外に出ている

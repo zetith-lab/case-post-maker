@@ -183,9 +183,26 @@ export function rotated(src: HTMLCanvasElement | HTMLImageElement, deg: 0 | 90 |
 }
 
 /**
+ * 体が下の辺からだけ写っているか（肩から下が下へ続く、まっすぐな写真）。
+ * 人の検出はまっすぐな写真向けで、横倒しの写真でも「下だけ」と出ることがある。顔もまっすぐに見えるときの裏付けにだけ使う
+ */
+function bodyBelow(src: HTMLCanvasElement): boolean {
+  const res = tasks!.seg.segment(rotated(src, 0, 512));
+  const mask = res.confidenceMasks![0], m = mask.getAsFloat32Array(), w = mask.width, h = mask.height;
+  res.close();
+  const share = (n: number, at: (i: number) => number) => {
+    let k = 0;
+    for (let i = 0; i < n; i++) if (m[at(i)] > 0.5) k++;
+    return k / n;
+  };
+  const bottom = share(w, (x) => (h - 3) * w + x);
+  return bottom >= 0.15 && Math.max(share(w, (x) => 2 * w + x), share(h, (y) => y * w + 2), share(h, (y) => y * w + w - 3)) < bottom * 0.1;
+}
+
+/**
  * 写真の中身が横倒し・逆さま（カメラを縦にして撮ったのに向きの情報がない等）かを調べ、
  * 顔がまっすぐ立つように時計回りに回す角度を返す。撮影データの縦横（向きの情報）とは関係なく、写っている顔で決める。
- * 顔ランドマークが取れて目が水平に近い向きを最優先。取れない向き（横顔など）は顔検出の確からしさで比べ、
+ *顔ランドマークが取れて目が水平に近い向きを最優先。取れない向き（横顔など）は顔検出の確からしさで比べ、
  * 元の向きより明らかに確かなときだけ回す。
  */
 export function uprightRotation(src: HTMLCanvasElement): 0 | 90 | 180 | 270 {
@@ -204,11 +221,16 @@ export function uprightRotation(src: HTMLCanvasElement): 0 | 90 | 180 | 270 {
       // 鼻が目より下にある（逆さまではない）
       if (level) level = fl[1].y > (l.y + r.y) / 2;
     }
-    return { deg, score, level };
+    // 顔検出の点で、口が目の下にあるか（ランドマークが取れない・ずれるあおりや横顔でも分かる）
+    const k = fd?.keypoints ?? [];
+    const down = k.length > 3 && (k[3].y - (k[0].y + k[1].y) / 2) * c.height > Math.abs(k[3].x - (k[0].x + k[1].x) / 2) * c.width * 1.7;
+    return { deg, score, level, down };
   };
   const p0 = probe(0);
   // まっすぐ写っている顔は顔検出の確からしさが高い。高ければほかの向きは調べない
   if (p0.level && p0.score >= 0.9) return 0;
+  // あおりは確からしさが低く、回した向きのほうが高く出ることがある。顔も体もまっすぐなら回さない
+  if (p0.down && bodyBelow(src)) return 0;
   const rest = ([90, 270, 180] as const).map(probe);
   // 逆さまの顔でも、ランドマークは「まっすぐの顔」として取れてしまうことがあるので、確からしさで比べる
   const lv = rest.filter((p) => p.level).sort((a, b) => b.score - a.score)[0];
