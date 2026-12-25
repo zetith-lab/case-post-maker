@@ -49,6 +49,7 @@ export async function addImage(file: Blob): Promise<{ src: string; w: number; h:
   const data = c.toDataURL(file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.95);
   const src = PRE + Math.random().toString(36).slice(2) + Date.now().toString(36);
   mem.set(src, await toImage(data));
+  temp.add(src);
   return { src, w: c.width, h: c.height };
 }
 /** 作品で使っている、足した画像 */
@@ -62,9 +63,33 @@ export async function keepImages(doc: Doc): Promise<void> {
     if (i) await idb('readwrite', (s) => s.put(i.src, src));
   }
 }
+/** 端末に残さない画像（「画像」から足したもの。患者の写真かもしれない） */
+const temp = new Set<string>();
+export const tempIn = (doc: Doc): string[] => addedIn(doc).filter((s) => temp.has(s));
+/** 足した画像を端末に残す（宣材など、患者の写真ではないと分かっているもの） */
+export async function keepImage(src: string): Promise<void> {
+  const i = mem.get(src);
+  if (!i) return;
+  await idb('readwrite', (s) => s.put(i.src, src));
+  temp.delete(src);
+}
+/** 作品で使っている画像の中身（編集データに入れる） */
+export async function imagesOf(doc: Doc): Promise<Record<string, string>> {
+  await prepareImages(doc);
+  return Object.fromEntries(addedIn(doc).flatMap((s) => (mem.has(s) ? [[s, mem.get(s)!.src]] : [])));
+}
+/** 編集データに入っていた画像を、開いている間だけ使えるようにする */
+export async function useImages(images: Record<string, string>): Promise<void> {
+  for (const [k, v] of Object.entries(images)) {
+    mem.set(k, await toImage(v));
+    if (!/^mimg:(post|senzai)-/.test(k)) temp.add(k);
+  }
+  ready();
+}
 /** 前の作品で足した画像をメモリから手放す（テンプレートの画像は、使うときに読み直す） */
 export function forgetImages(): void {
   mem.clear();
+  temp.clear();
   for (const k of [...busy.keys()]) if (k.startsWith(PRE)) busy.delete(k);
 }
 

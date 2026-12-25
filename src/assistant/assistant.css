@@ -216,6 +216,11 @@
 /* 大きく見る・全部から選ぶ */
 .as-ov { position: fixed; inset: 0; z-index: 20; background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
 .as-ov .ov-b { flex: 1; min-height: 0; overflow: auto; padding: 16px 24px; }
+.as-ov .ov-fix { flex: none; display: grid; justify-content: center; padding: 12px 24px calc(env(safe-area-inset-bottom) + 12px); border-top: 1px solid var(--sf2); }
+.as-ov .ov-fix[hidden] { display: none; }
+.as-ov .bar { grid-template-columns: auto 1fr auto; gap: 8px; }
+.as-ov .bar > b { text-align: center; }
+.as-ov .bar :is(b, .ln) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as-ov .ov-big { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; align-items: center; }
 .as-ov .ov-big canvas { max-height: calc(100dvh - 120px); width: auto; }
 .as-ov .ov-all { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; align-content: start; }

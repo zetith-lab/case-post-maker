@@ -177,12 +177,49 @@ function pair(shots: ShotSet, angles: Angle[], afterLabel: string, y: number, h:
   return best.map((l) => ({ ...l, x: l.role === 'before' ? 0 : W / 2, y, w: W / 2, h }));
 }
 
+/** 上下のペア（寝た姿勢の写真用） */
+const stack = (l: PhotoLayer[], y: number, h: number): PhotoLayer[] => {
+  const e = (h - 8) / 2;
+  return l.map((x) => ({ ...x, x: 0, w: W, y: x.role === 'before' ? y : y + e + 8, h: e }));
+};
+type Make = (f: (p: Page) => Layer[]) => Page;
+const page: Make = (f) => {
+  const q = newPage(W, H, NAVY);
+  return { ...q, layers: f(q) };
+};
+const logo = (q: Page) => newLayer('logo', q, { logoId: 'yoko', color: WHITE, x: 290, y: 24, w: 500, h: 72 });
+/** 「追加」で選べるページ。どれも、読み込んである写真を入れた状態で作る */
+export function postPages(): { label: string; note: string; make(): Page }[] {
+  const a = afterRounds().pop(), shots = { before: befores(), after: a?.r.shots ?? [] }, label = a?.r.label ?? 'AFTER';
+  const { names, risk } = info(S.patient);
+  const notes = (q: Page) => [...noteLayers(q, TODO.pre, 40, 180), ...noteLayers(q, TODO.post1, 760, 180)];
+  const point = (angles: Angle[]) => () => page((q) => [...pair(shots, angles, label, 120, 1080), logo(q), ...notes(q), ...footer(q, names, risk)]);
+  const plain = (angles: Angle[]) => () => page((q) => [...pair(shots, angles, label, 120, 1080), logo(q), ...footer(q, names, risk)]);
+  return [
+    { label: '解説・斜め', note: '前後に説明と線を付ける', make: point(['obliqueR', 'obliqueL']) },
+    { label: '解説・横顔', note: '前後に説明と線を付ける', make: point(['profileL', 'profileR']) },
+    { label: 'あおり', note: '下から見た前後', make: plain(['aori']) },
+    { label: 'あおり（上下）', note: '寝た姿勢の写真を上下に並べる', make: () => page((q) => [...stack(pair(shots, ['aori'], label, 120, 1080), 120, 1080), logo(q), ...footer(q, names, risk)]) },
+    { label: '正面', note: '前後だけを並べる', make: plain(['front']) },
+    { label: '費用とリスク', note: '横顔の前後と、価格・リスク', make: () => costPage(S.patient, shots, label) },
+  ];
+}
+function costPage(p: Patient | null, shots: ShotSet, afterLabel: string): Page {
+  const { prices, risk } = info(p);
+  const lines = ['・施術内容、価格（税込）', ...prices, '・施術に伴う有害事象（リスク）', risk];
+  // 宣材：費用の帯の右上に、足もとを帯の下にそろえて置く。文字はその左に収める
+  const s = senzai();
+  const sk = s ? Math.min(294 / s.h, 300 / s.w) : 0;
+  const sw = s ? Math.round(s.w * sk) : 0, sh = s ? Math.round(s.h * sk) : 0;
+  return page((q) => [
+    ...pair(shots, ['profileL', 'profileR'], afterLabel, 310, 1040),
+    fitIn(text(q, { text: lines.join('\n'), x: 30, y: 16, w: s ? 1012 - sw : 1020, size: 34, lineHeight: 1.35, lineSizes: { 0: 0.88, [lines.length - 2]: 0.88, [lines.length - 1]: 0.88 } }), 282),
+    ...(s ? [newLayer('image', q, { name: '宣材', src: s.src, x: W - 18 - sw, y: 310 - sh, w: sw, h: sh })] : []),
+  ]);
+}
+
 export function postDoc(p: Patient | null, shots: ShotSet, afterLabel: string): Doc {
-  const { names, short, prices, risk } = info(p);
-  const page = (f: (p: Page) => Layer[]): Page => {
-    const q = newPage(W, H, NAVY);
-    return { ...q, layers: f(q) };
-  };
+  const { names, short, risk } = info(p);
   // 解説と同じ向きの写真を使う
   const main: Angle[] = ['obliqueL', 'obliqueR'];
   const cover = page((q) => {
@@ -196,22 +233,13 @@ export function postDoc(p: Patient | null, shots: ShotSet, afterLabel: string): 
   });
   const point = page((q) => [
     ...pair(shots, main, afterLabel, 120, 1080),
-    newLayer('logo', q, { logoId: 'yoko', color: WHITE, x: 290, y: 24, w: 500, h: 72 }),
+    logo(q),
     ...noteLayers(q, TODO.pre, 40, 180),
     ...noteLayers(q, TODO.post1, 760, 180),
     ...noteLayers(q, TODO.post2, 760, 1060, 1, WHITE, true),
     ...footer(q, names, risk),
   ]);
-  const lines = ['・施術内容、価格（税込）', ...prices, '・施術に伴う有害事象（リスク）', risk];
-  // 宣材：費用の帯の右上に、足もとを帯の下にそろえて置く。文字はその左に収める
-  const s = senzai();
-  const sk = s ? Math.min(294 / s.h, 300 / s.w) : 0;
-  const sw = s ? Math.round(s.w * sk) : 0, sh = s ? Math.round(s.h * sk) : 0;
-  const cost = page((q) => [
-    ...pair(shots, ['profileL', 'profileR'], afterLabel, 310, 1040),
-    fitIn(text(q, { text: lines.join('\n'), x: 30, y: 16, w: s ? 1012 - sw : 1020, size: 34, lineHeight: 1.35, lineSizes: { 0: 0.88, [lines.length - 2]: 0.88, [lines.length - 1]: 0.88 } }), 282),
-    ...(s ? [newLayer('image', q, { name: '宣材', src: s.src, x: W - 18 - sw, y: 310 - sh, w: sw, h: sh })] : []),
-  ]);
+  const cost = costPage(p, shots, afterLabel);
   const fixed = fixedPages().map((f): Page => {
     const q = newPage(W, H, WHITE);
     const k = Math.min(W / f.w, H / f.h), w = Math.round(f.w * k), h = Math.round(f.h * k);

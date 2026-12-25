@@ -5,23 +5,28 @@
  * 共有メニューからなら、この画面を離れずに動く（URL で動かすとショートカットの画面に移り、自動では戻れない）。
  * 「返事を受け取る」を押すと、コピーした返事を読む。
  * ChatGPT に送るのは文字だけ。写真・患者の名前・カルテ番号は送らない（personal で止める）。
- * 書きかけと返事は、画面を閉じるまで覚えるだけで、端末には残さない。
+ * 書きかけと返事は、途中保存（drafts.ts）と一緒にこの端末に残す。
  */
 import * as dbx from '../dropbox';
 import type { Doc } from '../doc/types';
 import { esc, h, ic, sheet } from '../manual/dom';
 import { toast } from '../ui/motion';
+import { savePost } from './drafts';
 import { info, TODO } from './post';
 import { applyPlan, asText, caseText, DEFAULT_GUIDE, findPlaces, GUIDE_FILE, message, parse, personal, type Ask, type Notes, type Places, type Reply, progressOf, risky, SHORTCUT, shortcutUrl } from './post-text';
 import { afterRounds, S } from './state';
 import './propose.css';
 
 /** draft：表紙に入れる見出し（改行つき）と説明行。案を選ぶとここに入り、手でも直せる */
-interface Talk { path: string; ask: Ask; draft: { title: string; lead: string }; replies: Reply[]; i: number; fix: string; wait: { at: number; again: boolean; jump: boolean } | null }
+export interface Talk { path: string; ask: Ask; draft: { title: string; lead: string }; replies: Reply[]; i: number; fix: string; wait: { at: number; again: boolean; jump: boolean } | null; places?: Places }
 /** これだけ待っても返事を受け取っていなければ、頼み直しと手での貼り付けを勧める */
 const SLOW = 120_000;
 /** 同じ患者を開き直したときに続きから使えるように、最後の 1 人ぶんだけ覚える */
 let kept: Talk | null = null;
+/** いまのやり取り（途中保存と、書き出す前の確認で使う） */
+export const talkNow = () => kept;
+/** 続きを開くときに、残してあったやり取りへ戻す（null なら新しく始める） */
+export const setTalk = (t: Talk | null) => void (kept = t);
 /** 見出しを「／」区切りにそろえる */
 const flat = (t: string) => t.split(/[／\n]/).map((x) => x.trim()).filter(Boolean).join('／');
 /** 院の決まり。null = まだ読んでいない */
@@ -43,10 +48,14 @@ async function readGuide(): Promise<string> {
 }
 
 export function proposer(start: Doc) {
-  let places: Places = findPlaces(start);
   const path = S.patient?.path ?? '';
   const talk = path && kept?.path === path ? kept : newTalk();
   kept = talk;
+  // 続きから開いたときは、前に文字を入れた場所を引き継ぐ
+  const ids = new Set(start.pages.flatMap((p) => p.layers.map((l) => l.id)));
+  const was = Object.values(talk.places ?? {}).some((x) => x && ids.has(x.id)) ? talk.places : undefined;
+  let places: Places = was ?? findPlaces(start);
+  talk.places = places;
   return {
     label: '文章',
     icon: 'talk',
@@ -89,6 +98,8 @@ export function proposer(start: Doc) {
         const t = compose(again);
         if (!t) return;
         const mine = (talk.wait = { at: Date.now(), again, jump });
+        // ChatGPT に行っている間に閉じられても、続きから返事を受け取れるように
+        savePost();
         draw();
         box.scrollIntoView({ block: 'start' });
         if (jump) return void (location.href = shortcutUrl(t));
@@ -121,6 +132,7 @@ export function proposer(start: Doc) {
         talk.i = talk.replies.length - 1;
         talk.fix = '';
         talk.wait = null;
+        savePost();
         draw();
         $('.pt-out').scrollIntoView({ block: 'start' });
       };
@@ -140,7 +152,7 @@ export function proposer(start: Doc) {
         if (n > 3) return say('見出しは 3 行までにしてください', true);
         const x = applyPlan(doc.get(), places, { title, lead: talk.draft.lead.trim() }, talk.replies[talk.i]?.notes ?? { pre: '', post1: '', post2: '' });
         if (x.missing.includes('title')) return say('表紙の見出しが見つかりません。消した場合は、「取り消す」で戻してから入れてください', true);
-        places = x.places;
+        talk.places = places = x.places;
         doc.set(x.doc);
         s.close();
         toast(x.missing.length ? '入れました。消した欄には入れていません' : x.kept.length ? '表紙に入れました。書きかえてある説明はそのままです' : talk.replies.length ? '表紙と説明に入れました' : '表紙に入れました');
@@ -258,6 +270,7 @@ export function proposer(start: Doc) {
         b.disabled = false;
       };
 
+      let later = 0;
       box.addEventListener('input', (e) => {
         const t = e.target as HTMLTextAreaElement;
         if (t.dataset.k) talk.ask[t.dataset.k as 'concern'] = t.value;
@@ -268,6 +281,8 @@ export function proposer(start: Doc) {
           if (t.dataset.n) (r.notes[t.dataset.n as 'pre'] = t.value.trim()), (r.edited = true);
           else if ('c' in t.dataset) (r.caption = t.value), (r.edited = true);
         }
+        clearTimeout(later);
+        later = window.setTimeout(() => savePost(), 600);
       });
       box.addEventListener('toggle', (e) => (e.target as HTMLElement).matches('.pt-rule[open]') && void loading.then(() => live() && ruleForm()), true);
       box.addEventListener('click', (e) => {

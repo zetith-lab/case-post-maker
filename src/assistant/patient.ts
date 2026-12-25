@@ -7,7 +7,10 @@ import { giveFiles } from './files';
 import { startManual } from './manual-bridge';
 import { bar, bindLoad, esc, loadLine, num, on, overlay, stepLoad, view } from './parts';
 import { openPhotos } from './photos';
+import { dropPost, findMade, keepShared, loadPost, openWork, readMade, type PostWork } from './drafts';
 import { postNow } from './post';
+import { postOpen } from './post-key';
+import { setTalk } from './propose';
 import { clearQuery, showTop } from './top';
 import { keepMade, openTypes, refreshTypes } from './types';
 import { applyWork, clinicName, dropWork, hasPhotos, host, loading, loadSessions, loadTypes, loadWork, reset, retry, roundWord, S, setEntry, useRoot } from './state';
@@ -74,12 +77,13 @@ function draw(p: dbx.Patient) {
   // ③ は 1 枚だけでも使えるので、術前・術後の両方がなくてもよい
   const need = dest === 'manual' ? (picked.length ? '' : '撮影回を選んでください') : !b && !a ? '術前と術後を選んでください' : !b ? '術前を選んでください' : !a ? '術後を選んでください' : '';
   const same = hasPhotos() && !S.load && picked.map((s) => s.name).join('\n') === S.sessions.join('\n');
-  const w = dest === 'types' ? loadWork(p.path) : null;
+  const tw = dest === 'types' ? loadWork(p.path) : null, pw = dest === 'post' ? loadPost(p.path) : null;
+  const w = tw ?? pw;
   const wOk = w?.sessions.every((s) => list.some((x) => x.name === s));
   const busy = loading();
   const root = view('as-patient', () => `${bar('patient', 'top')}<div class="two"><main class="main">
       <div><h1>${dest === 'manual' ? '使う写真の撮影回を選ぶ' : '術前と術後を選ぶ'}</h1><small>${esc([p.procedures.replace(/_/g, '・'), p.doctor, dest === 'types' ? clinicName() : dbx.clinicLabel(p.clinic)].filter(Boolean).join('・'))}</small></div>
-      ${w ? `<div class="cont" style="gap:8px"><div class="hd" style="align-items:center"><span><b>前回の続き</b><small style="display:block">${host.dateLabel(w.at)}・${esc(w.type.name)}・${esc(w.sessions.map((s) => madeRound(s)).join('・'))}</small></span>
+      ${w ? `<div class="cont" style="gap:8px"><div class="hd" style="align-items:center"><span><b>前回の続き</b><small style="display:block">${host.dateLabel(w.at)}・${esc(tw ? tw.type.name : '途中の投稿')}・${esc(w.sessions.map((s) => madeRound(s)).join('・'))}</small></span>
         ${wOk ? `<span style="display:flex;gap:16px"><button class="ln s" data-fresh>最初から</button><button class="sub" data-resume ${busy ? 'disabled' : ''}>続きから</button></span>` : ''}</div>${wOk ? '' : '<small class="warn">前回の撮影回のフォルダが見つからないため、続きから開けません</small>'}</div>` : ''}
       ${list.length ? `<div class="rows">${list
         .map((s, i) => {
@@ -103,13 +107,23 @@ function draw(p: dbx.Patient) {
   on(root, '[data-stop]', () => cancelLoad());
   on(root, '[data-retry]', () => void again());
   on(root, '[data-resume]', () => resumeWork(p));
-  on(root, '[data-fresh]', () => (dropWork(p.path), draw(p)));
+  on(root, '[data-fresh]', () => {
+    if (!pw) return dropWork(p.path), draw(p);
+    if (!confirm('途中の投稿を消して、最初から作りますか？\n消すと元に戻せません。')) return;
+    dropPost(p.path);
+    setTalk(null);
+    draw(p);
+  });
   on(root, '[data-made]', (x) => void showMade(made![Number(x.dataset.made)]));
   void fillMade(root, made ?? []);
 }
 
 const next = (p: dbx.Patient) => {
   if (dest === 'types') return openTypes();
+  if (dest === 'post') {
+    if (loadPost(p.path) && !confirm('この患者には、途中の投稿があります。\n新しく作ると、直したときに途中の投稿と置き換わります。\n\n新しく作りますか？')) return draw(p);
+    setTalk(null);
+  }
   if (dest === 'post') return void startManual({ from: 'doc', doc: postNow() }, () => void openPatient(p, 'post'));
   void startManual({ from: 'blank' }, () => void openPatient(p, 'manual'));
 };
@@ -149,7 +163,33 @@ export function cancelLoad() {
   if (p) void openPatient(p, dest);
 }
 
+/** 途中の投稿・作った投稿を、写真を読み直して開く */
+async function resumePost(p: dbx.Patient, w: PostWork, images?: Record<string, string>) {
+  const sel = w.sessions.map((n) => cur?.list.find((s) => s.name === n));
+  if (!sel.every((s): s is dbx.Session => !!s)) return toast('使っていた撮影回のフォルダが見つからないため、開けません', { error: true, ms: 5000 });
+  cur!.on = new Set(sel.map((s) => cur!.list.indexOf(s)));
+  clearQuery();
+  if (!hasPhotos() || S.load || S.sessions.join('\n') !== w.sessions.join('\n')) {
+    const job = loadSessions(p, sel, stepLoad);
+    host.pushRecent(p);
+    const words = MS.loadMaster();
+    draw(p);
+    if (!(await job)) return;
+    await words.catch(() => null);
+    if (S.load?.failed.length && !hasPhotos() && S.load.error) return toast(S.load.error, { error: true, ms: 5000 }), draw(p);
+  }
+  if (host.screen() !== 'as-patient' || S.patient?.path !== p.path) return;
+  const o = openWork(w);
+  setTalk(o.talk);
+  await startManual({ from: 'doc', doc: o.doc, images }, () => void openPatient(p, 'post'));
+  if (o.miss) toast(`見つからない写真が ${o.miss} 枚ありました。その枠は選び直してください`, { ms: 6000 });
+}
+
 async function resumeWork(p: dbx.Patient) {
+  if (dest === 'post') {
+    const d = loadPost(p.path);
+    return void (d && (await resumePost(p, d)));
+  }
   const w = loadWork(p.path);
   const sel = w?.sessions.map((n) => cur?.list.find((s) => s.name === n));
   if (!w || !sel?.every((s): s is dbx.Session => !!s)) return;
@@ -202,7 +242,32 @@ async function fillMade(root: HTMLElement, made: dbx.Created[]) {
   }
 }
 async function showMade(c: dbx.Created) {
-  const o = overlay(`${c.what}・${madeRound(c.round)}・${ymd(c.date)}`, `<div class="ov-b">${skeleton(1, 320)}</div>`, `<button class="ln" data-dl disabled style="padding-right:8px">${icon('share', 18)}もう一度ダウンロード</button>`);
+  const p = S.patient;
+  const o = overlay(`${c.what}・${madeRound(c.round)}・${ymd(c.date)}`, `<div class="ov-b">${skeleton(1, 320)}</div>${postOpen() ? '<div class="ov-fix" hidden><button class="go" data-fixup>この投稿を直す</button></div>' : ''}`, `<button class="ln" data-dl disabled style="padding-right:8px">${icon('share', 18)}ダウンロード</button>`);
+  const fx = o.el.querySelector<HTMLButtonElement>('[data-fixup]');
+  // 編集データがある投稿（守屋先生モードで作って Dropbox に保存したもの）だけ、直せる
+  if (fx && p)
+    void findMade(c.path).then((at) => {
+      if (!at) return;
+      fx.parentElement!.hidden = false;
+      fx.onclick = async () => {
+        if (loadPost(p.path) && !confirm('この患者には、途中の投稿があります。\nこちらを直すと、途中の投稿と置き換わります。\n\nこの投稿を直しますか？')) return;
+        fx.disabled = true;
+        try {
+          const m = await readMade(at);
+          await keepShared(m.images).catch((e) => console.error(e));
+          if (S.patient?.path !== p.path || !fx.isConnected) return;
+          o.close();
+          setEntry({ mode: 'post' });
+          dest = 'post';
+          await resumePost(p, m, m.images);
+        } catch (e) {
+          console.error(e);
+          fx.disabled = false;
+          toast(`開けませんでした。${String((e as Error).message ?? e)}`, { error: true, ms: 5000 });
+        }
+      };
+    }, (e) => console.error(e));
   try {
     const got = await Promise.all((await filesOf(c)).map((e) => dbx.download(e.path)));
     const pics = await Promise.all(got.map((f) => host.loadPhoto(f, 1600)));

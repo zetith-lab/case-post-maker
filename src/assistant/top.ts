@@ -11,8 +11,10 @@ import { startManual } from './manual-bridge';
 import { esc, num, on, pic, put, view } from './parts';
 import { openManage } from './manage';
 import { openPatient } from './patient';
-import { addFixed, dropFixed, fixedPages, fixedUrl, MAX_FIXED, postNow } from './post';
+import { addFixed, BIG, dropFixed, fixedPages, fixedUrl, MAX_FIXED, postNow, TODO } from './post';
 import { askKey, knocked, postOpen } from './post-key';
+import { loadPost, openWork } from './drafts';
+import { setTalk } from './propose';
 import { openSave } from './save';
 import { senzaiBox } from './senzai';
 import { entry, host, loadSample, loadWork, reset, roundWord, S, sampleDoc, sampleLabel, sampleReady, setEntry, useRoot, type Entry, type Mode, type Recent } from './state';
@@ -64,6 +66,11 @@ function workOf(p: dbx.Patient): { mode: 'moriya' | 'assistant'; at: string; tex
   if (a && (!m || a.at > m.at)) return { mode: 'assistant', at: a.at, text: `アシスタント・${a.type.name}` };
   return m && { mode: 'moriya', at: m.at, text: `シンプル・${m.text}` };
 }
+/** 途中の投稿の見出し（まだなら、そのことを書く） */
+const postTitle = (d: Doc) => {
+  const t = (d.pages[0]?.layers ?? []).map((l) => (l.kind === 'text' && l.name === BIG ? l.text : '')).join('');
+  return !t || t === TODO.catch ? '見出しはまだ入れていません' : t;
+};
 const resume = (p: dbx.Patient, mode: 'moriya' | 'assistant') => (mode === 'moriya' ? host.go.moriya(p, true) : openPatient(p, 'types', true));
 const open = (p: dbx.Patient) => (entry.mode === 'save' ? void openSave(p) : entry.mode === 'moriya' ? host.go.moriya(p) : openPatient(p, entry.mode === 'manual' ? 'manual' : entry.mode === 'post' ? 'post' : 'types'));
 
@@ -102,18 +109,23 @@ export function showTop(error = '') {
     if (m === 'save') return '';
     if (m === 'post') {
       const f = fixedPages();
-      return `<div><h3>使い回しのページ</h3><small>予約案内やキャンペーンの画像。4 ページ目から、この順に入ります。この端末だけに置きます</small></div>
+      // いちばん新しい途中の投稿
+      const r = recent.map((x) => ({ x, w: loadPost(x.p.path) })).filter((v) => v.w).sort((a, b) => b.w!.at.localeCompare(a.w!.at))[0];
+      const blank = loadPost('');
+      return `${r && logged ? `<div class="hd"><h3>途中の投稿</h3><small>${time(r.w!.at)} まで</small></div>
+        <div class="cont"><div class="hd" style="align-items:center"><span><b>${esc(r.x.p.kana || '—')}</b>　<small class="num">${esc(r.x.p.karte)}</small><small style="display:block">${esc(postTitle(r.w!.doc))}</small></span><button class="go" data-pcont="${recent.indexOf(r.x)}">続きから</button></div></div>` : ''}<div><h3>使い回しのページ</h3><small>予約案内やキャンペーンの画像。4 ページ目から、この順に入ります。この端末だけに置きます</small></div>
         <div class="fixed">${f.map((x, i) => `<span><img data-fx="${esc(x.src)}" alt="${i + 4} ページ目"><small>${i + 4}</small><button class="ic" data-undo="${esc(x.src)}" aria-label="${i + 4} ページ目を外す">${icon('close', 16)}</button></span>`).join('')}${f.length < MAX_FIXED ? `<label class="add">${icon('plus', 20)}<small>画像を足す</small><input type="file" accept="image/*" multiple data-fix></label>` : ''}</div>
         <div><h3>宣材</h3><small>押した 1 枚が、費用のページの右上に入ります。もう一度押すと外れます</small></div>
         <div data-senzai class="sz-box"></div>
-        <div class="ch"><button data-man="post">${icon('layers', 18)}写真なしでひな形を開く</button></div>`;
+        <div class="ch"><button data-man="post">${icon('layers', 18)}写真なしでひな形を開く</button>${blank ? `<button data-pblank>${icon('text', 18)}写真なしの続き（${host.dateLabel(blank.at)}）</button>` : ''}</div>`;
     }
     return `<div class="hd"><h3>写真なしで始める</h3></div>
       <div class="ch"><button data-man="blank">${icon('plus', 18)}白紙のページ</button><button data-man="template">${icon('layers', 18)}テンプレートから</button><button data-man="cases">${icon('grid', 18)}複数症例を並べる</button></div>`;
   };
   const last = (r: Recent) => (m === 'assistant' ? r.lastA : m === 'moriya' ? r.last : '') ?? '';
   const row = (r: Recent, i: number) => {
-    const w = m === 'manual' || m === 'save' || m === 'post' ? null : workOf(r.p);
+    const d = m === 'post' ? loadPost(r.p.path) : null;
+    const w = d ? { at: d.at, text: '途中の投稿' } : m === 'manual' || m === 'save' || m === 'post' ? null : workOf(r.p);
     return `<div class="row"><button data-recent="${i}"><b>${esc(r.p.kana || '—')}</b>　<small class="num" style="display:inline">${esc(r.p.karte)}</small>
         <small>${esc([dbx.clinicLabel(r.p.clinic), r.p.doctor, r.p.procedures.replace(/_/g, '・')].filter(Boolean).join('・'))}</small></button>
       ${w ? `<button class="row-b" data-resume="${i}"><b>続きから</b><small>${host.dateLabel(w.at)}・${esc(w.text)}</small></button>` : `<span>${host.dateLabel(r.at)}<small>${esc(last(r))}</small></span>`}</div>`;
@@ -179,9 +191,20 @@ export function showTop(error = '') {
     };
   on(root, '[data-clinic]', (b) => (setEntry({ clinicId: b.dataset.clinic! }), showTop()));
   on(root, '[data-cont]', () => host.go.moriya(recent.find((x) => host.moriyaWork(x.p.path))!.p, true));
+  on(root, '[data-pcont]', (b) => void openPatient(recent[Number(b.dataset.pcont)].p, 'post', true));
+  on(root, '[data-pblank]', () => {
+    const w = loadPost('');
+    if (!w) return;
+    reset(null, []);
+    const o = openWork(w);
+    setTalk(o.talk);
+    void startManual({ from: 'doc', doc: o.doc }, showTop);
+  });
   on(root, '[data-man]', (b) => {
     const k = b.dataset.man;
     if (k === 'post') {
+      if (loadPost('') && !confirm('写真なしの途中のひな形があります。\n新しく開いて直すと、置き換わります。\n\n新しく開きますか？')) return;
+      setTalk(null);
       if (S.patient || S.rounds.length) reset(null, []);
       return void startManual({ from: 'doc', doc: postNow() }, showTop);
     }
@@ -190,6 +213,7 @@ export function showTop(error = '') {
   on(root, '[data-recent]', (b) => open(recent[Number(b.dataset.recent)].p));
   on(root, '[data-resume]', (b) => {
     const p = recent[Number(b.dataset.resume)].p;
+    if (m === 'post') return void openPatient(p, 'post', true);
     resume(p, workOf(p)!.mode);
   });
   on(root, '[data-local]', () => host.go.local());

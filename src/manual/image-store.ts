@@ -4,6 +4,8 @@ const STORE = 'images';
 /** 守屋先生モードの使い回しページの一覧・宣材と、マイテンプレートの一覧（localStorage）の名前 */
 export const POST_PAGES_KEY = 'aligne-post-pages-v1';
 export const SENZAI_KEY = 'aligne-senzai-v1';
+/** 守屋先生モードの途中保存 */
+export const POST_WORK_KEY = 'aligne-post-work-v1';
 export const TEMPLATES_KEY = 'aligne-manual-templates-v1';
 
 function db(): Promise<IDBDatabase> {
@@ -28,12 +30,12 @@ export async function idb<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) =>
   }
 }
 
-/** マイテンプレートでも使い回しページでも宣材でも使っていない画像を、この端末から消す（以前の版では、足した画像がすべて残っていた） */
+/** マイテンプレートでも使い回しページでも宣材でも途中保存でも使っていない画像を、この端末から消す（以前の版では、足した画像がすべて残っていた） */
 export async function pruneImages(): Promise<void> {
   try {
     const keys = (await idb('readonly', (s) => s.getAllKeys())).map(String);
     if (!keys.length) return;
-    const used = (localStorage.getItem(TEMPLATES_KEY) ?? '') + (localStorage.getItem(POST_PAGES_KEY) ?? '') + (localStorage.getItem(SENZAI_KEY) ?? '');
+    const used = (localStorage.getItem(TEMPLATES_KEY) ?? '') + (localStorage.getItem(POST_PAGES_KEY) ?? '') + (localStorage.getItem(SENZAI_KEY) ?? '') + (localStorage.getItem(POST_WORK_KEY) ?? '');
     for (const k of keys) if (!used.includes(k)) await idb('readwrite', (s) => s.delete(k));
   } catch (e) {
     console.warn('使っていない画像を消せませんでした', e);

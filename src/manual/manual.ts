@@ -14,7 +14,7 @@ import { clearRenderCache, newLayer, newPage, renderPage } from './deps';
 import { pop as popIn, sendButton, shake, toast } from '../ui/motion';
 import { openArrange } from './arrange';
 import { ask, esc, h, ic, sheet } from './dom';
-import { addedIn, addImage, forgetImages, manualCtx, onImageReady, prepareImages } from './images';
+import { addedIn, addImage, forgetImages, keepImage, manualCtx, tempIn, useImages, onImageReady, prepareImages } from './images';
 import { makeLayers } from './layers';
 import { carryShots, copyPage, fitText, freshIds, isLight, mapLayers, moveBy, setArch } from './ops';
 import { makePanel } from './panel';
@@ -53,6 +53,14 @@ export interface ManualOptions {
   onChange?(doc: Doc): void;
   /** 「画像」に足す、端末の写真以外の選び先。押したら open。選んだ画像は use で返す */
   stock?: { label: string; icon: string; open(use: (f: File) => Promise<void>): void };
+  /** 編集データに入っていた画像（キー → data URL） */
+  images?: Record<string, string>;
+  /** 途中の作業が端末に残っているか。true なら、戻るときに確かめない */
+  saved?(): boolean;
+  /** 書き出す前の確認。false なら書き出さない */
+  review?(root: HTMLElement, doc: Doc, ctx: RenderCtx, goPage: (i: number) => void): Promise<boolean>;
+  /** 「追加」で選べるページのひな形 */
+  pages?: { label: string; note: string; make(): Page }[];
   /** 左の列の最後に足すボタン。押したら open。直した作品は set で返す（1 手として積む） */
   helper?: { label: string; icon: string; open(host: HTMLElement, doc: { get(): Doc; set(d: Doc): void }): void };
 }
@@ -69,6 +77,7 @@ export function openManual(opts: ManualOptions): void {
   const ctx = manualCtx(opts.ctx);
   const first = startDoc(opts.start);
   const ed = new Ed(first.doc, ctx, opts.shots ?? []);
+  if (opts.images) void useImages(opts.images).catch((e) => (console.error(e), toast('入っていた画像の一部を読めませんでした', { error: true })));
   const ui: { side: boolean; layers: boolean } = { side: true, layers: true };
   try {
     Object.assign(ui, JSON.parse(localStorage.getItem(SIDE_KEY) ?? '{}'));
@@ -285,10 +294,12 @@ export function openManual(opts: ManualOptions): void {
     file.onchange = () => void useFiles([...(file.files ?? [])], forPage, replace);
     file.click();
   };
-  const useFiles = async (fs: File[], forPage = false, replace?: string) => {
+  const useFiles = async (fs: File[], forPage = false, replace?: string, keep = false) => {
     for (const f of fs) {
       try {
         const i = await addImage(f);
+        // 残せなくても、開いている間は使える
+        if (keep) await keepImage(i.src).catch((e) => console.error(e));
         if (forPage) ed.edit((p) => ({ ...p, bgImage: { src: i.src, fit: 'cover' } }));
         else if (replace)
           ed.edit((p) => mapLayers(p, new Set([replace]), (l) => {
@@ -344,7 +355,7 @@ export function openManual(opts: ManualOptions): void {
       image: {
         title: '画像',
         items: [['file', `${ic('image', 26)}<b>端末の写真から</b>`], ['stock', `${ic(opts.stock.icon, 26)}<b>${esc(opts.stock.label)}</b>`]] as [string, string][],
-        go: (k: string) => (k === 'file' ? pickImage(false) : opts.stock!.open((f) => useFiles([f]))),
+        go: (k: string) => (k === 'file' ? pickImage(false) : opts.stock!.open((f) => useFiles([f], false, undefined, true))),
       },
     }),
     logo: {
@@ -505,6 +516,7 @@ export function openManual(opts: ManualOptions): void {
     if (g) return ed.goPage(Number(g.dataset.pg));
     const a = t.closest<HTMLElement>('[data-pa]')?.dataset.pa;
     if (!a) return;
+    if (a === 'add' && opts.pages) return choosePage();
     const P = [...ed.doc.pages];
     const i = ed.pi;
     let to = i;
@@ -520,6 +532,29 @@ export function openManual(opts: ManualOptions): void {
     ed.setDoc({ ...ed.doc, pages: P });
     if (a === 'del') toast(`${i + 1} ページ目を削除しました`, { undo: undoThis() });
   });
+
+  /** ひな形からページを足す */
+  function choosePage() {
+    const s = sheet(el, 'ページを追加', '<div class="mn-kinds"></div>');
+    const box = s.el.querySelector<HTMLElement>('.mn-kinds')!;
+    const kinds = [...opts.pages!, { label: '白紙', note: '何もないページ', make: (): Page => ({ ...newPage(ed.page.w, ed.page.h), bg: ed.page.bg }) }];
+    for (const k of kinds) {
+      const p = k.make();
+      const b = h(`<button><span><b>${esc(k.label)}</b><small>${esc(k.note)}</small></span></button>`);
+      b.prepend(renderPage(p, ctx, { scale: 220 / p.h, pages: [p] }));
+      b.onclick = () => {
+        s.remove();
+        const P = [...ed.doc.pages];
+        P.splice(ed.pi + 1, 0, p);
+        ed.sel = new Set();
+        ed.crop = null;
+        ed.pi += 1;
+        ed.setDoc({ ...ed.doc, pages: P });
+        toast(`${ed.pi + 1} ページ目に「${k.label}」を足しました`);
+      };
+      box.append(b);
+    }
+  }
 
   /* ---------- 上のバー ---------- */
   const out = (): Doc => ({ ...ed.doc, updatedAt: new Date().toISOString() });
@@ -600,10 +635,13 @@ export function openManual(opts: ManualOptions): void {
     exit: () => void (async () => {
       ed.commit();
       // 閉じると作品は残らない。書き出していない変更があるときだけ確かめる
-      if (ed.doc !== safe && !(await ask(el, {
-        title: '書き出していない変更があります',
-        text: '戻ると、この作品の変更は消えて、元には戻せません。',
-        ok: '変更を捨てて戻る', cancel: '編集を続ける', risky: true,
+      // 途中保存しているときは、残らない画像があるときだけ
+      opts.onChange?.(ed.doc);
+      const kept = !!opts.saved?.(), lose = tempIn(ed.doc).length;
+      if (ed.doc !== safe && (!kept || lose) && !(await ask(el, {
+        title: kept ? '足した画像は残りません' : '書き出していない変更があります',
+        text: kept ? `続きから開けますが、端末から足した画像 ${lose} 枚は残りません。続きを開いたあとに、入れ直してください。` : '戻ると、この作品の変更は消えて、元には戻せません。',
+        ok: kept ? '戻る' : '変更を捨てて戻る', cancel: '編集を続ける', risky: true,
       }))) return;
       destroy();
       opts.onExit(out());
@@ -645,6 +683,7 @@ export function openManual(opts: ManualOptions): void {
     const lost = missingSources(ed.doc, ctx);
     const n = lost.photos.length + lost.images.length + lost.logos.length;
     if (n && !(await ask(el, { title: `読み込めていないものが ${n} 個あります`, text: 'このまま書き出すと、その写真や画像は抜けます。', ok: 'このまま書き出す', cancel: '戻って直す' }))) return;
+    if (opts.review && !(await opts.review(el, ed.doc, ctx, (i) => ed.goPage(i)))) return;
     try {
       syncDbx();
       const doc = ed.doc;

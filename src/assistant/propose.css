@@ -40,3 +40,23 @@
 .pt-time { font-size: 44px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pt-wait .mn-p { margin: 8px 0; }
 .pt-wait > :is(.mn-btn, .mn-2) { width: 100%; margin-top: 4px; }
+
+/* 書き出す前の確認 */
+.rv { display: grid; gap: 12px; min-width: 0; }
+.rv-pages { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.rv-pages::-webkit-scrollbar { display: none; }
+.rv-pages figure { position: relative; flex: none; margin: 0; scroll-snap-align: center; }
+.rv-pages canvas { display: block; height: min(46dvh, 460px); width: auto; border-radius: 4px; }
+.rv-pages figcaption { position: absolute; top: 8px; right: 8px; padding: 2px 10px; border-radius: 12px; background: rgba(0, 0, 0, .65); color: #fff; font-size: 13px; }
+.rv-dots { display: flex; justify-content: center; gap: 6px; }
+.rv-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--m-sf2); }
+.rv-dots i.on { background: var(--ac, #e5b567); }
+.rv-gaps { display: grid; gap: 4px; }
+.rv-gaps b { display: flex; align-items: center; gap: 8px; color: #ffb27a; }
+.rv-gaps button { min-height: 44px; padding: 8px 12px; border-radius: 10px; background: var(--m-sf2); color: inherit; text-align: left; }
+.rv-ok { margin: 0; display: flex; align-items: center; gap: 8px; }
+.rv-cap { display: grid; gap: 8px; }
+.rv-cap > div { display: flex; align-items: center; justify-content: space-between; }
+.rv-cap .mn-btn { display: inline-flex; align-items: center; gap: 6px; }
+.mn .rv textarea { width: 100%; box-sizing: border-box; padding: 12px; border: 0; border-radius: 10px; background: var(--m-sf2); color: inherit; font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; }
+.rv > .mn-2 { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 12px 16px calc(env(safe-area-inset-bottom) + 16px); background: var(--m-sf); }
