@@ -20,7 +20,7 @@ const NAVY = '#263c70', WHITE = '#ffffff';
 const SERIF = FONTS[0].css, SANS = FONTS[1].css;
 
 /** まだ書き換えていない文字。書き出す前に知らせる */
-const TODO = { catch: '見出しを入力', lead: '施術のポイントを入力', pre: '術前の気になる点', post1: '変化したところ', post2: '工夫したところ', proc: '術式を入力', price: '価格を入力', risk: 'リスクを入力' };
+export const TODO = { catch: '見出しを入力', lead: '施術のポイントを入力', pre: '術前の気になる点', post1: '変化したところ', post2: '工夫したところ', proc: '術式を入力', price: '価格を入力', risk: 'リスクを入力' };
 
 /* ---------- 使い回しのページ（この端末だけ。患者の写真は入れない） ---------- */
 export interface FixedPage { src: string; w: number; h: number }
@@ -50,15 +50,17 @@ export function dropFixed(src: string): void {
 export const fixedUrl = (src: string) => idb<string | undefined>('readonly', (s) => s.get(src));
 
 /* ---------- 文字 ---------- */
+/** 表紙の見出しとポイントの、はじめの大きさと、収める高さ */
+export const SIZE = { title: { size: 84, h: 104 }, lead: { size: 44, h: 58 } };
 const text = (p: Page, init: Partial<TextLayer>) => tight(newLayer('text', p, { align: 'left', color: WHITE, weight: 500, lineHeight: 1.35, font: SANS, ...init }));
 /** 高さに収まるまで文字を小さくする */
-function fitIn(l: TextLayer, h: number): TextLayer {
+export function fitIn(l: TextLayer, h: number): TextLayer {
   let t = l;
   while (t.h > h && t.size > 16) t = tight({ ...t, size: t.size - 1 });
   return t;
 }
 interface Info { names: string; prices: string[]; risk: string }
-function info(p: Patient | null): Info {
+export function info(p: Patient | null): Info {
   const ms = p ? MS.matchProcedures(p.procedures) : [];
   const rows = MS.matchedRows(ms);
   const names = [...new Set(ms.map((m) => m.row?.name ?? m.token))];
@@ -88,9 +90,9 @@ export function postDoc(p: Patient | null, shots: ShotSet, afterLabel: string): 
   };
   const cover = page((q) => [
     ...pair(shots, ['front'], afterLabel, 270, 1080),
-    fitIn(text(q, { text: TODO.catch, font: SERIF, x: 40, y: 20, w: 1000, size: 84, weight: 700, lineHeight: 1.2 }), 104),
+    fitIn(text(q, { text: TODO.catch, font: SERIF, x: 40, y: 20, w: 1000, size: SIZE.title.size, weight: 700, lineHeight: 1.2 }), SIZE.title.h),
     newLayer('shape', q, { shape: 'rect', fill: WHITE, x: 0, y: 130, w: 250, h: 4 }),
-    fitIn(text(q, { text: TODO.lead, font: SERIF, x: 40, y: 146, w: 1000, size: 44, lineHeight: 1.25 }), 58),
+    fitIn(text(q, { text: TODO.lead, font: SERIF, x: 40, y: 146, w: 1000, size: SIZE.lead.size, lineHeight: 1.25 }), SIZE.lead.h),
     fitIn(text(q, { text: `${p?.doctor ? `${p.doctor}による ` : ''}${names}`, x: 40, y: 212, w: 1000, size: 32, weight: 700, lineHeight: 1.25 }), 46),
   ]);
   const point = page((q) => [

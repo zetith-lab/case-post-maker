@@ -13,7 +13,8 @@ import { want } from '../prefetch';
 import { giveFiles, shotsOf, withFull } from './files';
 import { thumbOf } from './parts';
 import { forgetMade } from './patient';
-import { postGaps } from './post';
+import { POST_TYPE, postGaps } from './post';
+import { proposer } from './propose';
 import { askSave } from './save-choice';
 import { allPhotos, ctx, host, roundShort, S } from './state';
 
@@ -32,6 +33,7 @@ interface Manual {
     onExport(doc: Doc, o?: { dropbox: boolean }): Promise<void>;
     canSaveToDropbox?(doc: Doc): boolean;
     onChange?(doc: Doc): void;
+    helper?: { label: string; icon: string; open(host: HTMLElement, doc: { get(): Doc; set(d: Doc): void }): void };
   }): void;
   manualCtx(ctx: RenderCtx): RenderCtx;
   prepareImages(doc: Doc): Promise<unknown>;
@@ -68,6 +70,7 @@ export async function startManual(start: Start, back: () => void) {
   m.openManual({
     root: host.app,
     start,
+    helper: start.from === 'doc' && start.doc.from.typeId === POST_TYPE ? proposer(start.doc) : undefined,
     ctx,
     shots: S.rounds.flatMap((r) => r.shots.filter((s) => !s.skip).map((s) => ({ id: s.id, label: `${roundShort(r)}・${ANGLE_LABEL[s.angle]}`, round: roundShort(r), angle: ANGLE_LABEL[s.angle], thumb: thumbOf(s, 180, 240) }))),
     onExit: () => back(), // 手動で直した作品は ② には戻さない（② の画面は自分の型の形だけを扱う）

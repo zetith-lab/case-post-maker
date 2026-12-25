@@ -1,0 +1,32 @@
+/* 守屋先生モードの「文章の提案」。色と箱は manual.css のものを使う */
+.pt, .pt-out, .pt-ask[open], .pt-hand[open], .pt-rule [data-rule] { display: grid; gap: 12px; min-width: 0; }
+.pt > * { min-width: 0; }
+.pt-say { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--m-sf2); line-height: 1.6; }
+.pt-say.bad { color: #ffb27a; }
+.pt-f { display: grid; gap: 6px; min-width: 0; }
+.pt-f > span { font-size: 13px; color: var(--m-mu); }
+.mn .pt :is(input, textarea) { width: 100%; box-sizing: border-box; min-height: 48px; padding: 12px; border: 0; border-radius: 10px; background: var(--m-sf2); color: inherit; font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; }
+.pt-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mn .pt .mn-seg button { min-height: 42px; }
+.pt summary { min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+.pt summary::before { content: '›'; width: 12px; color: var(--m-mu); transition: rotate .15s; }
+.pt details[open] > summary::before { rotate: 90deg; }
+.pt ol { margin: 0; padding-left: 20px; line-height: 1.8; }
+.pt-h { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.pt-h > b { font-size: 16px; }
+.pt-h .mn-btn { display: inline-flex; align-items: center; gap: 6px; }
+.pt-n { display: inline-flex; align-items: center; color: var(--m-mu); }
+.pt-n button { font-size: 22px; }
+.mn .pt-n button:disabled { opacity: .3; }
+.pt-c { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border-radius: 14px; background: var(--m-bg); }
+.pt-c > div { min-width: 0; overflow-wrap: anywhere; }
+.pt-c b { font-size: 19px; line-height: 1.4; }
+.pt-c p, .pt-notes { margin: 4px 0 0; line-height: 1.6; }
+.mn .pt-w { display: block; margin-top: 4px; color: #ffb27a; }
+.pt-cap { padding: 14px; border-radius: 14px; background: var(--m-bg); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; max-height: 320px; overflow-y: auto; }
+.pt-q { display: flex; flex-wrap: wrap; gap: 8px; }
+.mn .pt-q button { min-height: 44px; padding: 0 14px; border-radius: 22px; background: var(--m-sf2); }
+@media (max-width: 480px) { .pt-c { flex-direction: column; align-items: stretch; } }
+/* 開いた箱の中は grid の gap が効かないので、余白で空ける */
+.pt details > * + *, .pt [data-rule] > * { margin-top: 12px; }
+.mn .pt :is([data-send], [data-again], [data-copy], [data-split], [data-keep]) { width: 100%; }

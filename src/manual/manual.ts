@@ -51,6 +51,8 @@ export interface ManualOptions {
   canSaveToDropbox?(doc: Doc): boolean;
   /** 作品が変わったとき、今の作品を渡す（開いたときに 1 回、あとは 1 手ごと。続けて変えている間はまとめる） */
   onChange?(doc: Doc): void;
+  /** 左の列の最後に足すボタン。押したら open。直した作品は set で返す（1 手として積む） */
+  helper?: { label: string; icon: string; open(host: HTMLElement, doc: { get(): Doc; set(d: Doc): void }): void };
 }
 
 /** 「並べて配置」のアイコン（3 列 × 2 段） */
@@ -88,7 +90,7 @@ export function openManual(opts: ManualOptions): void {
     </header>
     <nav class="mn-rail" aria-label="追加">
       ${[['photo', 'photos', '写真'], ['text', 'text', 'テキスト'], ['shape', 'shapes', '図形'], ['image', 'plus', '画像'], ['logo', 'logo', 'ロゴ'], ['tpl', 'layers', 'テンプレ']]
-        .map(([k, i, t]) => `<button data-add="${k}" aria-label="${k === 'tpl' ? 'マイテンプレート' : `${t}を追加`}">${ic(i, 24)}<span>${t}</span></button>`).join('')}
+        .map(([k, i, t]) => `<button data-add="${k}" aria-label="${k === 'tpl' ? 'マイテンプレート' : `${t}を追加`}">${ic(i, 24)}<span>${t}</span></button>`).join('')}${opts.helper ? `<button data-do="helper">${ic(opts.helper.icon, 24)}<span>${esc(opts.helper.label)}</span></button>` : ''}
     </nav>
     <main class="mn-main"></main>
     <aside class="mn-side">
@@ -586,6 +588,11 @@ export function openManual(opts: ManualOptions): void {
       opts.onExit(out());
     })(),
     export: () => void doExport(),
+    helper: () => {
+      pen.stop();
+      ed.commit();
+      opts.helper?.open(el, { get: () => ed.doc, set: (d) => ed.setDoc(d) });
+    },
   };
   const exportBtn = $<HTMLButtonElement>('[data-do="export"]');
   // 患者フォルダが分かる作品だけ「Dropbox にも保存」を出す（選びは端末に覚える）
