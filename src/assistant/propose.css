@@ -29,7 +29,7 @@
 @media (max-width: 480px) { .pt-c { flex-direction: column; align-items: stretch; } }
 /* 開いた箱の中は grid の gap が効かないので、余白で空ける */
 .pt details > * + *, .pt [data-rule] > * { margin-top: 12px; }
-.mn .pt :is([data-send], [data-again], [data-copy], [data-split], [data-keep]) { width: 100%; }
+.mn .pt :is([data-send], [data-again], [data-copy], [data-jump], [data-split], [data-keep]) { width: 100%; }
 /* 待ち画面 */
 .pt-wait { display: grid; justify-items: center; gap: 4px; padding: 20px 14px 14px; border-radius: 14px; background: var(--m-bg); text-align: center; }
 .pt-wait > b { font-size: 17px; }

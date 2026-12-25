@@ -1,8 +1,9 @@
 /**
  * 守屋先生モードの「文章」：この端末のショートカットから ChatGPT に頼み、返事を受け取って、ひな形に入れる。
  *
- * API は使わない。ショートカット AligneGPT が ChatGPT に聞き、返事をコピーして終わる。
- * アプリに戻って「返事を受け取る」を押すと、コピーした返事を読む。
+ * API は使わない。共有メニューから動かしたショートカット AligneGPT が ChatGPT に聞き、返事をコピーして終わる。
+ * 共有メニューからなら、この画面を離れずに動く（URL で動かすとショートカットの画面に移り、自動では戻れない）。
+ * 「返事を受け取る」を押すと、コピーした返事を読む。
  * ChatGPT に送るのは文字だけ。写真・患者の名前・カルテ番号は送らない（personal で止める）。
  * 書きかけと返事は、画面を閉じるまで覚えるだけで、端末には残さない。
  */
@@ -15,7 +16,7 @@ import { applyPlan, caseText, DEFAULT_GUIDE, findPlaces, GUIDE_FILE, message, pa
 import { afterRounds, S } from './state';
 import './propose.css';
 
-interface Talk { path: string; ask: Ask; replies: Reply[]; i: number; fix: string; wait: { at: number; again: boolean } | null }
+interface Talk { path: string; ask: Ask; replies: Reply[]; i: number; fix: string; wait: { at: number; again: boolean; jump: boolean } | null }
 /** これだけ待っても返事を受け取っていなければ、頼み直しと手での貼り付けを勧める */
 const SLOW = 120_000;
 /** 同じ患者を開き直したときに続きから使えるように、最後の 1 人ぶんだけ覚える */
@@ -76,15 +77,28 @@ export function proposer(start: Doc) {
         const now = talk.replies[talk.i];
         return message(rules ?? DEFAULT_GUIDE, caseText(a), again && now ? { raw: now.raw, fix: talk.fix } : undefined);
       };
-      const send = async (again: boolean) => {
+      /** jump = 共有メニューを使わず、ショートカットの画面に移って動かす */
+      const send = async (again: boolean, jump = !navigator.share) => {
         // 決まりを読み終わる前に押したら、待ってもらう（待ってから開くと、押した扱いにならず開けない）
         if (rules === null) return say('院の決まりを読み込んでいます。少し待って、もう一度押してください', true);
         const t = compose(again);
         if (!t) return;
-        talk.wait = { at: Date.now(), again };
+        const mine = (talk.wait = { at: Date.now(), again, jump });
         draw();
         box.scrollIntoView({ block: 'start' });
-        location.href = shortcutUrl(t);
+        if (jump) return void (location.href = shortcutUrl(t));
+        try {
+          await navigator.share({ text: t });
+        } catch (e) {
+          if (!live() || talk.wait !== mine) return;
+          // 閉じただけか、動かしたあとに閉じたかは区別できないので、待ち画面のままにする
+          if ((e as Error).name === 'AbortError') return say(`共有メニューを閉じました。${SHORTCUT} を選んでいないときは「もう一度頼む」を押してください`);
+          console.error(e);
+          talk.wait = null;
+          draw();
+          $<HTMLDetailsElement>('.pt-hand').open = true;
+          say('共有メニューを開けませんでした。下の「ショートカットの画面で動かす」を試してください', true);
+        }
       };
       const copy = async (t: string, ok: string) => {
         try {
@@ -159,7 +173,7 @@ export function proposer(start: Doc) {
         const now = ms >= SLOW, hint = $('[data-hint]');
         if (hint.textContent && now === slow) return;
         slow = now;
-        hint.textContent = slow ? '時間がかかっています。ショートカットの画面にエラーや確認が出ていないか見てください。返事がないときは、もう一度頼むか、下の「うまくいかないとき」から手で貼れます。' : 'ショートカットの返事が終わったら、このアプリに戻って「返事を受け取る」を押してください。1 分ほどかかることがあります。';
+        hint.textContent = slow ? '時間がかかっています。エラーや確認が出ていないか見てください。返事がないときは、もう一度頼むか、下の「うまくいかないとき」から手で貼れます。' : `${talk.wait.jump ? '返事ができたら、このアプリに戻って' : `共有メニューで「${SHORTCUT}」を選んでください。返事ができたら、`}「返事を受け取る」を押してください。1 分ほどかかることがあります。`;
       };
       const draw = () => {
         const r = talk.replies[talk.i];
@@ -178,7 +192,9 @@ export function proposer(start: Doc) {
           <details class="pt-hand"><summary>うまくいかないとき・初めて使うとき</summary>
             <p class="mn-p">この端末の「ショートカット」に、名前が <b>${SHORTCUT}</b> のものが必要です。中身は次の順です。</p>
             <ol><li>モデルを使用：ChatGPT を選び、依頼文に「ショートカットの入力」を入れる</li><li>クリップボードにコピー：1 の返事</li></ol>
-            <p class="mn-p">1 の前と 2 の後に「通知を表示」を足すと、始まったことと終わったことが分かります。</p>
+            <p class="mn-p">一番上の「…から…を受け取る」で「共有シートに表示」をオンにします。最後に「通知を表示」を足すと、返事ができたことが分かります。</p>
+            <p class="mn-p">共有メニューに出ないときは、メニューの「その他」や「アクションを編集」を見てください。</p>
+            <button class="mn-btn" data-jump>ショートカットの画面で動かす</button>
             <p class="mn-p">動かないときは、依頼文をコピーして ChatGPT に貼り、返事を下に貼ってください。</p>
             <button class="mn-btn" data-copy>依頼文をコピー</button>
             <label class="pt-f"><span>ChatGPT の返事</span><textarea data-raw rows="3"></textarea></label><button class="mn-btn" data-split>この返事を使う</button>
@@ -237,7 +253,8 @@ export function proposer(start: Doc) {
         else if ('send' in d) void send(false);
         else if ('again' in d) void send(true);
         else if ('take' in d) void receive();
-        else if ('resend' in d) void send(!!talk.wait?.again);
+        else if ('resend' in d) void send(!!talk.wait?.again, talk.wait?.jump);
+        else if ('jump' in d) void send(talk.wait ? talk.wait.again : !!talk.fix.trim() && !!talk.replies.length, true);
         else if ('stop' in d) (talk.wait = null), draw();
         else if ('split' in d) take($<HTMLTextAreaElement>('[data-raw]').value);
         else if ('cap' in d) void copy(talk.replies[talk.i].caption, 'キャプションをコピーしました');
