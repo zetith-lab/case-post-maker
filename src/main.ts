@@ -1190,20 +1190,8 @@ function previewOf(item: F.Item, maxW = 520) {
   const scale = Math.min(1, maxW / (fin.size.w * (item.kind === 'singles' ? 2.05 : 1)), (item.kind === 'reel' ? 700 : 900) / fin.size.h);
   const outs = F.renderItem(item, fin, base(), scale);
   const wrap = h(`<div class="pv ${item.kind === 'singles' ? 'duo' : ''}"></div>`);
-  outs.forEach((c) => wrap.append(item.kind === 'reel' ? c : bandGuide(c)));
+  wrap.append(...outs);
   return wrap;
-}
-
-/**
- * 投稿1枚（1080×1350）のとき、いつも上下に乗る帯の位置の目安（点線と薄い影）をプレビューに重ねる。
- * 画面に重ねるだけで、書き出す画像には入らない。帯を置く機能ではない。
- */
-function bandGuide(c: HTMLCanvasElement): HTMLElement {
-  if (fin.size.w !== 1080 || fin.size.h !== 1350) return c;
-  const t = (F.POST_VIEW.top / 1350) * 100, b = (F.POST_VIEW.bottom / 1350) * 100;
-  const g = h(`<span class="bandg"><i class="bg-top" style="height:${t}%"></i><i class="bg-bot" style="top:${b}%"></i><em style="top:${t}%">帯の目安</em></span>`);
-  g.prepend(c);
-  return g;
 }
 
 function showSuggest() {
