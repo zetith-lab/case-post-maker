@@ -169,11 +169,13 @@ export interface PenStyle {
   start: PenEnd;
   end: PenEnd;
 }
-/** 手で描いた線 1 本。補正は描くたびに計算する（src/doc/pen.ts） */
+/** 手で描いた線 1 本、または曲線（arch）。補正は描くたびに計算する（src/doc/pen.ts） */
 export interface PenLayer extends LayerBase, PenStyle {
   kind: 'pen';
   /** 描いたままの点。箱の幅・高さに対する割合を x, y, x, y … と並べたもの */
   pts: number[];
+  /** 曲線。pts は始まり・頂点・終わりの 3 点で、その 3 点を通る弓なりの線にする（補正は使わない） */
+  arch?: true;
 }
 
 export type Layer = PhotoLayer | TextLayer | ShapeLayer | ImageLayer | LogoLayer | PenLayer;

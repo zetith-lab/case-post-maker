@@ -70,6 +70,8 @@
 .mn-hd.tr { left: 100%; top: 0; cursor: nesw-resize; }
 .mn-hd.bl { left: 0; top: 100%; cursor: nesw-resize; }
 .mn-hd.br { left: 100%; top: 100%; cursor: nwse-resize; }
+.mn-hd.pt { width: 16px; height: 16px; margin: -8px; border-radius: 50%; cursor: move; }
+.mn-hd.pt.top { background: var(--m-ac); border-color: #fff; }
 .mn-hd.e { border-radius: 5px; }
 .mn-hd.l, .mn-hd.r { width: 9px; height: 24px; margin: -12px -4.5px; top: 50%; cursor: ew-resize; }
 .mn-hd.t, .mn-hd.b { width: 24px; height: 9px; margin: -4.5px -12px; left: 50%; cursor: ns-resize; }
@@ -80,6 +82,7 @@
 .mn-hd.rot { left: 50%; top: calc(100% + 18px); width: 28px; height: 28px; margin-left: -14px; border-radius: 50%; border: 0; color: #17140e; display: grid; place-items: center; cursor: grab; box-shadow: 0 1px 6px rgba(0, 0, 0, .5); }
 @media (pointer: coarse) {
   .mn-hd.c { width: 18px; height: 18px; margin: -9px; }
+  .mn-hd.pt { width: 20px; height: 20px; margin: -10px; }
   .mn-hd::before { inset: -14px; }
   .mn-hd.rot { width: 34px; height: 34px; margin-left: -17px; top: calc(100% + 22px); }
 }

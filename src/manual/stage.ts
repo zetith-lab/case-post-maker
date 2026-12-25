@@ -7,7 +7,7 @@ import type { Pt } from '../doc/pen';
 import type { Doc, Layer, Page, PenLayer, PhotoLayer, RenderCtx, TextLayer } from '../doc/types';
 import { newLayer, renderPage } from './deps';
 import { esc, ic } from './dom';
-import { aabb, clamp, fitText, hit, isLine, mapLayers, moveBy, normDeg, rot, rotateAbout, scaleAbout, setEdge, union } from './ops';
+import { aabb, archPts, clamp, fitText, hit, isLine, mapLayers, moveBy, normDeg, rot, rotateAbout, scaleAbout, setArch, setEdge, union } from './ops';
 import type { Box } from './ops';
 import { addStroke } from './penbar';
 import type { Ed } from './state';
@@ -151,6 +151,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
   /* ---------- 選択の枠 ---------- */
   const handlesOf = (l: Layer): { corners: boolean; edges: Edge[] } => {
     if (isLine(l)) return { corners: false, edges: ['l', 'r'] };
+    if (l.kind === 'pen' && l.arch) return { corners: false, edges: [] };
     if (l.kind === 'text') return { corners: true, edges: l.vertical ? ['t', 'b'] : ['l', 'r'] };
     if (l.kind === 'logo' || (l.kind === 'image' && (l.clip === 'none' || l.clip === 'circle'))) return { corners: true, edges: [] };
     return { corners: true, edges: ['l', 'r', 't', 'b'] };
@@ -168,6 +169,9 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       `<i class="mn-hd rot" data-h="rot">${ic('rotate', 16)}</i>`
     );
   };
+  /** 曲線の両端と頂点の丸 */
+  const archHtml = (l: Layer) =>
+    l.kind === 'pen' && l.arch ? [0, 1, 2].map((i) => `<i class="mn-hd pt${i === 1 ? ' top' : ''}" data-h="pt" style="left:${l.pts[i * 2] * 100}%;top:${l.pts[i * 2 + 1] * 100}%"></i>`).join('') : '';
   /** 目元ぼかしの楕円（写真欄の左上が原点・ページのピクセル）。refs = 倍率 1 のときの横・縦の半径 */
   const eyesOf = (l: PhotoLayer) => {
     const src = l.shotId ? ctx.photo(l.shotId) : undefined;
@@ -209,7 +213,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
       /* 文字の欄・描いている線だけ見せる */
     } else if (sel.length === 1) {
       const l = sel[0];
-      s += boxHtml(l, l.rot, (l.locked ? 'locked ' : '') + (l.hidden ? 'ghost' : ''), l.locked || l.hidden ? '' : handleHtml(l, handlesOf(l)));
+      s += boxHtml(l, l.rot, (l.locked ? 'locked ' : '') + (l.hidden ? 'ghost' : ''), l.locked || l.hidden ? '' : handleHtml(l, handlesOf(l)) + archHtml(l));
     } else if (sel.length) {
       s += sel.map((l) => boxHtml(l, l.rot, 'sub')).join('');
       const b = union(sel.map(aabb));
@@ -422,6 +426,35 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     }
   };
 
+  /** 曲線の両端か頂点を動かす。ほかの 2 点は動かさない */
+  const startPoint = (e: PointerEvent) => {
+    const l = ed.selected[0];
+    if (l?.kind !== 'pen' || !l.arch || l.locked) return;
+    const P = archPts(l), [sx, sy] = at(e);
+    // 小さい曲線では丸の当たりが重なるので、押した所にいちばん近い点を選ぶ
+    const i = P.map((p, j) => ({ j, d: Math.hypot(p.x - sx, p.y - sy) })).sort((a, b) => a.d - b.d)[0].j;
+    const T = targets(ed.page, new Set([l.id]));
+    begin(e, new Set([l.id]), (x, y) => {
+      let q = { x: P[i].x + x - gest!.sx, y: P[i].y + y - gest!.sy };
+      guides = { v: [], h: [] };
+      badge = '';
+      if (i === 1) {
+        // 頂点は、左右対称になる所の近くでそろえる
+        const [a, , b] = P, n = Math.hypot(b.x - a.x, b.y - a.y);
+        if (n > 1) {
+          const ux = (b.x - a.x) / n, uy = (b.y - a.y) / n;
+          const off = (q.x - (a.x + b.x) / 2) * ux + (q.y - (a.y + b.y) / 2) * uy;
+          if (Math.abs(off) < 6 / z) (q = { x: q.x - ux * off, y: q.y - uy * off }), (badge = '左右対称');
+        }
+      } else {
+        const a = snap1([q.x], T.xs), b = snap1([q.y], T.ys);
+        q = { x: q.x + a.d, y: q.y + b.d };
+        guides = { v: a.line, h: b.line };
+      }
+      put((o) => (o.kind === 'pen' ? setArch(o, P.map((p, j) => (j === i ? q : p))) : o));
+    }, { slop: 3 });
+  };
+
   /** 枠の中で写真を動かす */
   const startCrop = (e: PointerEvent, id: string) => {
     const base = ed.page;
@@ -532,6 +565,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     if (pts.size > 2) return;
     const hd = t.closest<HTMLElement>('[data-h]');
     if (hd?.dataset.h === 'prot') return ed.crop ? startTilt(e, ed.crop) : undefined;
+    if (hd?.dataset.h === 'pt') return startPoint(e);
     if (hd) return startHandle(e, hd.dataset.h!);
 
     const [x, y] = at(e);

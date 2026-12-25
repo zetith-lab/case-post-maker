@@ -6,7 +6,7 @@
  */
 import { backBtn } from '../ui/back';
 import './manual.css';
-import type { Doc, Layer, Page, PhotoLayer, RenderCtx, TextLayer } from '../doc/types';
+import type { Doc, Layer, Page, PenLayer, PhotoLayer, RenderCtx, TextLayer } from '../doc/types';
 import { FONTS, LOGO_SHAPES } from '../finish';
 import { missingSources } from '../doc/export';
 import { noteLayers } from '../doc/note';
@@ -16,7 +16,7 @@ import { openArrange } from './arrange';
 import { ask, esc, h, ic, sheet } from './dom';
 import { addedIn, addImage, forgetImages, manualCtx, onImageReady, prepareImages } from './images';
 import { makeLayers } from './layers';
-import { carryShots, copyPage, fitText, freshIds, isLight, mapLayers, moveBy } from './ops';
+import { carryShots, copyPage, fitText, freshIds, isLight, mapLayers, moveBy, setArch } from './ops';
 import { makePanel } from './panel';
 import { makePenBar } from './penbar';
 import type { LogoLayerEx } from './panel';
@@ -156,6 +156,16 @@ export function openManual(opts: ManualOptions): void {
   const addShape = (k: string) => {
     if (k === 'pen') return pen.start();
     const s = short() / 1080;
+    if (k === 'curve') {
+      // 前に置いた曲線があれば、同じ見た目にする。初めは、写真の上なら白
+      const was = [ed.page, ...ed.doc.pages].flatMap((p) => p.layers.filter((l): l is PenLayer => l.kind === 'pen' && !!l.arch).reverse())[0];
+      const look = was
+        ? { pen: was.pen, color: was.color, width: was.width, opacity: was.opacity, dash: was.dash, start: was.start, end: was.end }
+        : { color: isLight(ed.page.bg) && !ed.page.layers.some((l) => l.kind === 'photo') ? '#111111' : '#ffffff', width: Math.max(2, Math.round(6 * s)) };
+      const l = { ...newLayer('pen'), ...look, arch: true } as PenLayer;
+      add([setArch(l, [{ x: 0, y: 130 * s }, { x: 180 * s, y: 0 }, { x: 360 * s, y: 130 * s }])]);
+      return;
+    }
     const line = { width: Math.max(2, Math.round(6 * s)), color: '#111111' };
     const base = {
       rect: { shape: 'rect', w: 400 * s, h: 260 * s },
@@ -323,7 +333,7 @@ export function openManual(opts: ManualOptions): void {
     },
     shape: {
       title: '図形',
-      items: [['pen', `${ic('pen', 26)}<b>ペン（手で描く）</b>`], ['rect', `${ic('rect', 26)}<b>四角</b>`], ['round', `${ic('round', 26)}<b>角丸の四角</b>`], ['ellipse', `${ic('ellipse', 26)}<b>丸</b>`], ['triangle', `${ic('triangle', 26)}<b>三角</b>`], ['line', `${ic('line', 26)}<b>線</b>`], ['arrow', `${ic('arrow', 26)}<b>矢印</b>`], ['chevron', `${ic('chevron', 26)}<b>山かっこ（›）</b>`]],
+      items: [['pen', `${ic('pen', 26)}<b>ペン（手で描く）</b>`], ['rect', `${ic('rect', 26)}<b>四角</b>`], ['round', `${ic('round', 26)}<b>角丸の四角</b>`], ['ellipse', `${ic('ellipse', 26)}<b>丸</b>`], ['triangle', `${ic('triangle', 26)}<b>三角</b>`], ['line', `${ic('line', 26)}<b>線</b>`], ['arrow', `${ic('arrow', 26)}<b>矢印</b>`], ['curve', `${ic('curve', 26)}<b>曲線</b>`], ['chevron', `${ic('chevron', 26)}<b>山かっこ（›）</b>`]],
       go: addShape,
     },
     logo: {

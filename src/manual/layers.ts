@@ -12,7 +12,7 @@ export function makeLayers(ed: Ed, box: HTMLElement) {
     const name = layerName(l);
     return `<div class="mn-lr ${ed.sel.has(l.id) ? 'on' : ''} ${l.hidden ? 'off' : ''} ${l.groupId ? 'g' : ''}" data-id="${l.id}">
       <i class="mn-grip" data-grip aria-label="ドラッグで並べ替え" title="ドラッグで並べ替え">${ic('grip', 16)}</i>
-      <button class="mn-ln" data-pick>${ic(l.kind === 'image' ? 'photos' : KIND_ICON[l.kind], 16)}<span>${esc(name)}</span>${l.groupId ? `<small>まとまり</small>` : ''}</button>
+      <button class="mn-ln" data-pick>${ic(l.kind === 'image' ? 'photos' : l.kind === 'pen' && l.arch ? 'curve' : KIND_ICON[l.kind], 16)}<span>${esc(name)}</span>${l.groupId ? `<small>まとまり</small>` : ''}</button>
       <button class="mn-ib xs" data-eye aria-label="${l.hidden ? '見せる' : '隠す'}：${esc(name)}" title="${l.hidden ? '見せる' : '隠す'}">${ic(l.hidden ? 'eyeOff' : 'eye', 17)}</button>
       <button class="mn-ib xs ${l.locked ? '' : 'dim'}" data-lock aria-label="${l.locked ? 'ロックを外す' : 'ロックする'}：${esc(name)}" title="${l.locked ? 'ロックを外す' : 'ロックする'}">${ic(l.locked ? 'lock' : 'unlock', 16)}</button></div>`;
   };

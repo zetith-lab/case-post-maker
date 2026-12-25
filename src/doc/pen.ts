@@ -164,6 +164,11 @@ export function smoothLine(raw: Pt[], strength: number): Pt[] {
 }
 
 /* ---------- レイヤーの線 ---------- */
+/** 始まり・頂点・終わりを通る弓なりの線。頂点では、両端を結ぶ向きと平行になる */
+export function archLine([a, m, b]: Pt[]): Pt[] {
+  const c = { x: 2 * m.x - (a.x + b.x) / 2, y: 2 * m.y - (a.y + b.y) / 2 };
+  return Array.from({ length: 65 }, (_, i) => mix(mix(a, c, i / 64), mix(c, b, i / 64), i / 64));
+}
 const memo = new WeakMap<number[], { key: string; line: Pt[] }>();
 /** 箱の左上を原点にした線（ページの px）。動かしている間は計算し直さない */
 export function penLine(l: PenLayer): Pt[] {
@@ -172,13 +177,14 @@ export function penLine(l: PenLayer): Pt[] {
   if (m?.key === key) return m.line;
   const raw: Pt[] = [];
   for (let i = 0; i + 1 < l.pts.length; i += 2) raw.push({ x: l.pts[i] * l.w, y: l.pts[i + 1] * l.h });
-  const line = smoothLine(raw, l.smooth);
+  const line = l.arch ? archLine(raw) : smoothLine(raw, l.smooth);
   memo.set(l.pts, { key, line });
   return line;
 }
 /** 描いた点（ページの座標）を囲む箱と、箱の中の割合にした点。細い線でもつかめるように、箱は線の太さより小さくしない */
-export function boxOf(p: Pt[], width: number): Pick<PenLayer, 'x' | 'y' | 'w' | 'h' | 'pts'> {
-  const xs = p.map((q) => q.x), ys = p.map((q) => q.y);
+export function boxOf(p: Pt[], width: number, arch = false): Pick<PenLayer, 'x' | 'y' | 'w' | 'h' | 'pts'> {
+  const all = arch ? archLine(p) : p;
+  const xs = all.map((q) => q.x), ys = all.map((q) => q.y);
   const pad = Math.max(8, width / 2);
   const x = Math.min(...xs) - pad, y = Math.min(...ys) - pad;
   const w = Math.max(...xs) + pad - x, h = Math.max(...ys) + pad - y;

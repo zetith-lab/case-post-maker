@@ -37,7 +37,7 @@ export function layerName(l: Layer): string {
   if (l.kind === 'text') return l.text.trim().split('\n')[0].slice(0, 20) || 'テキスト';
   if (l.kind === 'photo') return `症例写真${l.role === 'before' ? '：術前' : l.role === 'after' ? '：術後' : ''}`;
   if (l.kind === 'shape') return `図形：${SHAPE_NAME[l.shape]}`;
-  if (l.kind === 'pen') return `ペン：${PEN_NAME[l.pen]}`;
+  if (l.kind === 'pen') return l.arch ? '曲線' : `ペン：${PEN_NAME[l.pen]}`;
   if (l.kind === 'logo') return `ロゴ：${LOGO_SHAPES.find((s) => s.id === l.logoId)?.label ?? ''}`;
   return '画像';
 }
@@ -246,9 +246,10 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
 
   const penUi = (l: PenLayer) => {
     const mk = l.pen === 'marker';
-    return sec('pen', 'pen', 'ペン', '種類・補正・色・太さ', `${dot(l.color)}${list(PEN_NAME[l.pen], `太さ ${Math.round(l.width)}`)}`, `
+    return (l.arch ? '<p class="mn-note">線の上の丸を動かすと、形が変わります。まん中の丸が頂点です。</p>' : '') +
+      sec('pen', l.arch ? 'curve' : 'pen', l.arch ? '曲線' : 'ペン', l.arch ? '種類・色・太さ' : '種類・補正・色・太さ', `${dot(l.color)}${list(PEN_NAME[l.pen], `太さ ${Math.round(l.width)}`)}`, `
       ${seg('種類', 'pen', l.pen, (Object.keys(PEN_NAME) as PenKind[]).map((p) => [p, PEN_NAME[p]]))}
-      ${seg('補正', 'smooth', l.smooth, SMOOTH)}
+      ${l.arch ? '' : seg('補正', 'smooth', l.smooth, SMOOTH)}
       ${colors('色', 'color', l.color, '', PEN_COLORS)}
       ${slider('太さ', 'width', l.width, 1, maxWidth(l.pen))}
       ${mk ? seg('透け方', 'opacity', l.opacity, [[MARKER_SEE, '蛍光 40%'], [1, 'マーカー']]) : ''}`, true) +

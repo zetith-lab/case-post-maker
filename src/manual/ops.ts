@@ -2,8 +2,9 @@
  * 画面で使う小さな操作（すべてイミュータブル。作品を渡すと、直した新しい作品を返す）と、箱の計算。
  */
 import { NO_TONE } from '../doc/types';
-import { nearLine } from '../doc/pen';
-import type { Doc, Layer, Page, PhotoLayer, TextLayer } from '../doc/types';
+import { boxOf, nearLine } from '../doc/pen';
+import type { Pt } from '../doc/pen';
+import type { Doc, Layer, Page, PenLayer, PhotoLayer, TextLayer } from '../doc/types';
 import { measureText } from './deps';
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -80,6 +81,13 @@ export function rot(x: number, y: number, deg: number): [number, number] {
   return [x * c - y * s, x * s + y * c];
 }
 export const isLine = (l: Layer) => l.kind === 'shape' && (l.shape === 'line' || l.shape === 'arrow');
+/** 曲線の 3 点（始まり・頂点・終わり）をページの座標で */
+export const archPts = (l: PenLayer): Pt[] => [0, 2, 4].map((i) => {
+  const [x, y] = rot((l.pts[i] - 0.5) * l.w, (l.pts[i + 1] - 0.5) * l.h, l.rot);
+  return { x: l.x + l.w / 2 + x, y: l.y + l.h / 2 + y };
+});
+/** 曲線を 3 点で置き直す（回転は点の位置に含める） */
+export const setArch = (l: PenLayer, p: Pt[]): PenLayer => ({ ...l, ...boxOf(p, l.width, true), rot: 0 });
 /** 回転も含めて囲む箱 */
 export function aabb(l: Layer): Box {
   const c = Math.abs(Math.cos(l.rot * R)), s = Math.abs(Math.sin(l.rot * R));

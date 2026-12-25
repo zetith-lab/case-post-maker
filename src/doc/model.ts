@@ -468,6 +468,7 @@ function normalizeLayer(x: unknown, page: Page): Layer | null {
         start: oneOf(x.start, ends, 'none'),
         end: oneOf(x.end, ends, 'none'),
         pts: pts as number[],
+        ...(x.arch === true && pts.length === 6 ? { arch: true as const } : {}),
       };
     }
     case 'image':
