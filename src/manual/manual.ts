@@ -57,6 +57,8 @@ export interface ManualOptions {
   images?: Record<string, string>;
   /** 途中の作業が端末に残っているか。true なら、戻るときに確かめない */
   saved?(): boolean;
+  /** 途中保存しても残らない写真の枚数 */
+  lost?(doc: Doc): number;
   /** 書き出す前の確認。false なら書き出さない */
   review?(root: HTMLElement, doc: Doc, ctx: RenderCtx, goPage: (i: number) => void): Promise<boolean>;
   /** 「追加」で選べるページのひな形 */
@@ -637,10 +639,10 @@ export function openManual(opts: ManualOptions): void {
       // 閉じると作品は残らない。書き出していない変更があるときだけ確かめる
       // 途中保存しているときは、残らない画像があるときだけ
       opts.onChange?.(ed.doc);
-      const kept = !!opts.saved?.(), lose = tempIn(ed.doc).length;
+      const kept = !!opts.saved?.(), lose = tempIn(ed.doc).length + (opts.lost?.(ed.doc) ?? 0);
       if (ed.doc !== safe && (!kept || lose) && !(await ask(el, {
-        title: kept ? '足した画像は残りません' : '書き出していない変更があります',
-        text: kept ? `続きから開けますが、端末から足した画像 ${lose} 枚は残りません。続きを開いたあとに、入れ直してください。` : '戻ると、この作品の変更は消えて、元には戻せません。',
+        title: kept ? '端末の写真・画像は残りません' : '書き出していない変更があります',
+        text: kept ? `続きから開けますが、端末から入れた写真・画像 ${lose} 枚は残りません。続きを開いたあとに、入れ直してください。` : '戻ると、この作品の変更は消えて、元には戻せません。',
         ok: kept ? '戻る' : '変更を捨てて戻る', cancel: '編集を続ける', risky: true,
       }))) return;
       destroy();
@@ -776,6 +778,12 @@ export function openManual(opts: ManualOptions): void {
         if (el.isConnected && ed.doc !== told) opts.onChange!((told = ed.doc));
       }, 300);
     });
+    // 別のアプリに移ったまま閉じられても残るように、隠れたらすぐ知らせる（打ちかけの文字も入る）
+    const hide = () => {
+      if (!el.isConnected) return document.removeEventListener('visibilitychange', hide);
+      if (document.visibilityState === 'hidden' && ed.doc !== told) opts.onChange!((told = ed.doc));
+    };
+    document.addEventListener('visibilitychange', hide);
   }
   ed.on((c) => {
     if (c === 'live') return void ($<HTMLButtonElement>('[data-do="undo"]').disabled = !ed.canUndo);

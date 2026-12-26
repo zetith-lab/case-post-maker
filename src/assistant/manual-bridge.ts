@@ -20,6 +20,7 @@ import { review } from './review';
 import { askSave } from './save-choice';
 import { pickSenzai } from './senzai';
 import { allPhotos, ctx, host, roundShort, S } from './state';
+import { keeper } from './works';
 
 type Start =
   | { from: 'blank'; w?: number; h?: number; name?: string }
@@ -38,6 +39,7 @@ interface Manual {
     onChange?(doc: Doc): void;
     images?: Record<string, string>;
     saved?(): boolean;
+    lost?(doc: Doc): number;
     review?: typeof review;
     pages?: { label: string; note: string; make(): Page }[];
     stock?: { label: string; icon: string; open(use: (f: File) => Promise<void>): void };
@@ -64,8 +66,8 @@ function saveTarget(doc: Doc): { p: NonNullable<typeof S.patient>; rounds: strin
   return { p, rounds: (after.length ? after : rs).map((r) => r.name), what: doc.name || 'カスタム', date: new Date() };
 }
 
-/** back は、手動の画面を閉じたときに戻る先 */
-export async function startManual(start: Start, back: () => void) {
+/** back は、手動の画面を閉じたときに戻る先。work は、途中の作品の続き（id）か、写真なしで始めたとき（free） */
+export async function startManual(start: Start, back: () => void, work: { id?: string; free?: boolean } = {}) {
   if (!found) return toast('カスタムの編集画面は、まだこの版に入っていません');
   let m: Manual;
   try {
@@ -78,11 +80,13 @@ export async function startManual(start: Start, back: () => void) {
   host.app.replaceChildren();
   const post = start.from === 'doc' && start.doc.from.typeId === POST_TYPE;
   let begun = false;
+  const mine = post ? null : keeper(work);
   m.openManual({
     root: host.app,
     start,
     helper: post ? proposer(start.doc) : undefined,
     ...(post && { images: start.images, saved: postSaved, review, pages: postPages() }),
+    ...(mine && { saved: mine.saved, lost: mine.lost }),
     stock: post ? { label: '宣材', icon: 'photo', open: pickSenzai } : undefined,
     ctx,
     shots: S.rounds.flatMap((r) => r.shots.filter((s) => !s.skip).map((s) => ({ id: s.id, label: `${roundShort(r)}・${ANGLE_LABEL[s.angle]}`, round: roundShort(r), angle: ANGLE_LABEL[s.angle], thumb: thumbOf(s, 180, 240) }))),
@@ -98,6 +102,7 @@ export async function startManual(start: Start, back: () => void) {
         else beginPost(doc, talkNow);
         begun = true;
       }
+      mine?.save(doc);
       want(shotsOf(allPhotos(doc).map((l) => l.shotId)));
     },
     // canSaveToDropbox は渡さない（manual 側の小さなチェックは出さず、書き出しのあとにここで毎回聞く）

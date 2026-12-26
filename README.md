@@ -39,6 +39,7 @@ Zetith Beauty Clinic の院内ツール。Dropbox の症例写真から、SNS・
 | `case-post-maker-dropbox-v2` ほか | Dropbox の refresh token、症例写真フォルダの場所 |
 | `aligne-recent-v1` | 最近の患者（8件） |
 | `aligne-work-v1` | 作業の続き（写真の名前・調整・仕上げ。写真そのものは保存しない） |
+| `aligne-manual-work-v1` | カスタムの途中の作品（新しい 5 件。文字・配置・写真の名前。写真そのものは保存しない） |
 | `aligne-templates-v1` | 書き出しテンプレート |
 | `aligne-clinics-v1` / `aligne-doctors-v1` / `aligne-active-v1` | 院・医師の設定（表記・ロゴ位置・投稿の最後に付ける文の型・ハッシュタグ・住所・フォルダ、医師の名前・肩書き・宣材写真） |
 

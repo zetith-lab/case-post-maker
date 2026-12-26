@@ -49,6 +49,7 @@
 .as .rows > * + * { border-top: 1px solid var(--sf2); }
 .as .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: center; width: 100%; padding: 8px 0; min-height: 56px; }
 .as .row > span:last-child { text-align: right; }
+.as .mwork-b { display: flex; gap: 4px; align-items: center; }
 .as .row small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as .hd { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .as .sets { margin-top: auto; display: flex; flex-wrap: wrap; gap: 0 24px; padding: 8px 24px 0 29px; }
@@ -279,6 +280,7 @@
   .as .desk .row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .as .desk .row > :last-child { text-align: left; padding: 0; justify-self: start; max-width: 100%; }
   .as .desk .row-b small { white-space: normal; }
+  .as .desk .row.mwork { grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
 }
 
 /* ダウンロード：写真を選んで、元のまま保存する */

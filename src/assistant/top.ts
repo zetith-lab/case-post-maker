@@ -17,6 +17,7 @@ import { loadPost, openWork } from './drafts';
 import { setTalk } from './propose';
 import { openSave } from './save';
 import { senzaiBox } from './senzai';
+import { dropManual, listWorks, MAX_WORKS, workTitle } from './works';
 import { entry, host, loadSample, loadWork, reset, roundWord, S, sampleDoc, sampleLabel, sampleReady, setEntry, useRoot, type Entry, type Mode, type Recent } from './state';
 
 const ENT: Record<Entry, [title: string, sub: string, flow: string[]]> = {
@@ -119,9 +120,18 @@ export function showTop(error = '') {
         <div data-senzai class="sz-box"></div>
         <div class="ch"><button data-man="post">${icon('layers', 18)}写真なしでひな形を開く</button>${blank ? `<button data-pblank>${icon('text', 18)}写真なしの続き（${host.dateLabel(blank.at)}）</button>` : ''}</div>`;
     }
-    return `<div class="hd"><h3>写真なしで始める</h3></div>
+    // 患者の写真を使う作品は、ログインしているときだけ開ける
+    const ws = works();
+    const kana = (path: string) => recent.find((r) => r.p.path === path)?.p;
+    return `${ws.length ? `<div class="hd"><h3>途中の作品</h3><small>新しい ${MAX_WORKS} 件まで、この端末に残します</small></div>
+      <div class="rows" style="margin-top:-8px">${ws.map((w, i) => {
+        const p = kana(w.path);
+        return `<div class="row mwork"><span><b>${p ? esc(p.kana || '—') : '患者なし'}</b>${p ? `　<small class="num" style="display:inline">${esc(p.karte)}</small>` : ''}<small>${esc(workTitle(w.doc))}・${time(w.at)}</small></span>
+        <span class="mwork-b"><button class="sub" data-wk="${i}">続きから</button><button class="ic" data-wkx="${i}" aria-label="この途中の作品を消す">${icon('close', 16)}</button></span></div>`;
+      }).join('')}</div>` : ''}<div class="hd"><h3>写真なしで始める</h3></div>
       <div class="ch"><button data-man="blank">${icon('plus', 18)}白紙のページ</button><button data-man="template">${icon('layers', 18)}テンプレートから</button><button data-man="cases">${icon('grid', 18)}複数症例を並べる</button></div>`;
   };
+  const works = () => listWorks().filter((w) => !w.path || (logged && !noRoot));
   const last = (r: Recent) => (m === 'assistant' ? r.lastA : m === 'moriya' ? r.last : '') ?? '';
   const row = (r: Recent, i: number) => {
     const d = m === 'post' ? loadPost(r.p.path) : null;
@@ -200,6 +210,21 @@ export function showTop(error = '') {
     setTalk(o.talk);
     void startManual({ from: 'doc', doc: o.doc }, showTop);
   });
+  on(root, '[data-wk]', (b) => {
+    const w = works()[Number(b.dataset.wk)];
+    if (!w) return;
+    const r = recent.find((x) => x.p.path === w.path);
+    if (r) return void openPatient(r.p, 'manual', w);
+    reset(null, []);
+    const o = openWork(w);
+    void startManual({ from: 'doc', doc: o.doc }, showTop, { id: w.id, free: true }).then(() => o.miss && toast(`端末から入れた写真 ${o.miss} 枚は残っていません。入れ直してください`, { ms: 6000 }));
+  });
+  on(root, '[data-wkx]', (b) => {
+    const w = works()[Number(b.dataset.wkx)];
+    if (!w || !confirm('この途中の作品を消しますか？\n消すと元に戻せません。書き出した画像はそのままです。')) return;
+    dropManual(w.id);
+    showTop();
+  });
   on(root, '[data-man]', (b) => {
     const k = b.dataset.man;
     if (k === 'post') {
@@ -208,7 +233,7 @@ export function showTop(error = '') {
       if (S.patient || S.rounds.length) reset(null, []);
       return void startManual({ from: 'doc', doc: postNow() }, showTop);
     }
-    void startManual(k === 'template' ? { from: 'template' } : k === 'cases' ? { from: 'cases', cases: [{}, {}] } : { from: 'blank' }, showTop);
+    void startManual(k === 'template' ? { from: 'template' } : k === 'cases' ? { from: 'cases', cases: [{}, {}] } : { from: 'blank' }, showTop, { free: true });
   });
   on(root, '[data-recent]', (b) => open(recent[Number(b.dataset.recent)].p));
   on(root, '[data-resume]', (b) => {

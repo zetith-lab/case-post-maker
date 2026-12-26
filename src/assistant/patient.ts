@@ -9,6 +9,7 @@ import { bar, bindLoad, esc, loadLine, num, on, overlay, stepLoad, view } from '
 import { openPhotos } from './photos';
 import { dropPost, findMade, keepShared, loadPost, openWork, readMade, type PostWork } from './drafts';
 import { postNow } from './post';
+import { workFor, workTitle, type ManualWork } from './works';
 import { postOpen } from './post-key';
 import { setTalk } from './propose';
 import { clearQuery, showTop } from './top';
@@ -31,7 +32,8 @@ let cur: { path: string; list: dbx.Session[]; made: dbx.Created[] | null; on: Se
 /** 写真の流れの中から戻る（端末の写真から作っているときは、その画面へ） */
 export const backToPatient = () => (S.patient ? void openPatient(S.patient, dest) : host.go.local());
 
-export async function openPatient(p: dbx.Patient, to: Dest = 'types', resume = false) {
+/** resume に作品を渡すと、その作品の続きを開く（③） */
+export async function openPatient(p: dbx.Patient, to: Dest = 'types', resume: boolean | ManualWork = false) {
   dest = to;
   useRoot();
   if (S.patient?.path !== p.path || !hasPhotos()) reset(p, []);
@@ -64,7 +66,7 @@ export async function openPatient(p: dbx.Patient, to: Dest = 'types', resume = f
       if (host.screen() === 'as-patient') draw(p);
     });
   }
-  if (resume) resumeWork(p);
+  if (resume) void resumeWork(p, resume === true ? undefined : resume);
 }
 
 const bindBack = () => on(host.app, '[data-go="top"]', () => showTop());
@@ -77,14 +79,14 @@ function draw(p: dbx.Patient) {
   // ③ は 1 枚だけでも使えるので、術前・術後の両方がなくてもよい
   const need = dest === 'manual' ? (picked.length ? '' : '撮影回を選んでください') : !b && !a ? '術前と術後を選んでください' : !b ? '術前を選んでください' : !a ? '術後を選んでください' : '';
   const same = hasPhotos() && !S.load && picked.map((s) => s.name).join('\n') === S.sessions.join('\n');
-  const tw = dest === 'types' ? loadWork(p.path) : null, pw = dest === 'post' ? loadPost(p.path) : null;
-  const w = tw ?? pw;
+  const tw = dest === 'types' ? loadWork(p.path) : null, pw = dest === 'post' ? loadPost(p.path) : null, mw = dest === 'manual' ? workFor(p.path) : null;
+  const w = tw ?? pw ?? mw;
   const wOk = w?.sessions.every((s) => list.some((x) => x.name === s));
   const busy = loading();
   const root = view('as-patient', () => `${bar('patient', 'top')}<div class="two"><main class="main">
       <div><h1>${dest === 'manual' ? '使う写真の撮影回を選ぶ' : '術前と術後を選ぶ'}</h1><small>${esc([p.procedures.replace(/_/g, '・'), p.doctor, dest === 'types' ? clinicName() : dbx.clinicLabel(p.clinic)].filter(Boolean).join('・'))}</small></div>
-      ${w ? `<div class="cont" style="gap:8px"><div class="hd" style="align-items:center"><span><b>前回の続き</b><small style="display:block">${host.dateLabel(w.at)}・${esc(tw ? tw.type.name : '途中の投稿')}・${esc(w.sessions.map((s) => madeRound(s)).join('・'))}</small></span>
-        ${wOk ? `<span style="display:flex;gap:16px"><button class="ln s" data-fresh>最初から</button><button class="sub" data-resume ${busy ? 'disabled' : ''}>続きから</button></span>` : ''}</div>${wOk ? '' : '<small class="warn">前回の撮影回のフォルダが見つからないため、続きから開けません</small>'}</div>` : ''}
+      ${w ? `<div class="cont" style="gap:8px"><div class="hd" style="align-items:center"><span><b>前回の続き</b><small style="display:block">${host.dateLabel(w.at)}・${esc(tw ? tw.type.name : mw ? workTitle(mw.doc) : '途中の投稿')}・${esc(w.sessions.map((s) => madeRound(s)).join('・'))}</small></span>
+        ${wOk ? `<span style="display:flex;gap:16px">${mw ? '' : '<button class="ln s" data-fresh>最初から</button>'}<button class="sub" data-resume ${busy ? 'disabled' : ''}>続きから</button></span>` : ''}</div>${wOk ? '' : '<small class="warn">前回の撮影回のフォルダが見つからないため、続きから開けません</small>'}</div>` : ''}
       ${list.length ? `<div class="rows">${list
         .map((s, i) => {
           const mine = (made ?? []).filter((c) => dbx.createdOf(c, dbx.isBefore(s) ? 'Before' : s.name));
@@ -164,7 +166,7 @@ export function cancelLoad() {
 }
 
 /** 途中の投稿・作った投稿を、写真を読み直して開く */
-async function resumePost(p: dbx.Patient, w: PostWork, images?: Record<string, string>) {
+async function resumePost(p: dbx.Patient, w: PostWork | ManualWork, images?: Record<string, string>) {
   const sel = w.sessions.map((n) => cur?.list.find((s) => s.name === n));
   if (!sel.every((s): s is dbx.Session => !!s)) return toast('使っていた撮影回のフォルダが見つからないため、開けません', { error: true, ms: 5000 });
   cur!.on = new Set(sel.map((s) => cur!.list.indexOf(s)));
@@ -180,12 +182,17 @@ async function resumePost(p: dbx.Patient, w: PostWork, images?: Record<string, s
   }
   if (host.screen() !== 'as-patient' || S.patient?.path !== p.path) return;
   const o = openWork(w);
-  setTalk(o.talk);
-  await startManual({ from: 'doc', doc: o.doc, images }, () => void openPatient(p, 'post'));
+  const id = 'id' in w ? w.id : undefined;
+  if (!id) setTalk(o.talk);
+  await startManual({ from: 'doc', doc: o.doc, images }, () => void openPatient(p, id ? 'manual' : 'post'), { id });
   if (o.miss) toast(`見つからない写真が ${o.miss} 枚ありました。その枠は選び直してください`, { ms: 6000 });
 }
 
-async function resumeWork(p: dbx.Patient) {
+async function resumeWork(p: dbx.Patient, m?: ManualWork) {
+  if (dest === 'manual') {
+    const d = m ?? workFor(p.path);
+    return void (d && (await resumePost(p, d)));
+  }
   if (dest === 'post') {
     const d = loadPost(p.path);
     return void (d && (await resumePost(p, d)));

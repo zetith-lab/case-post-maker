@@ -77,7 +77,7 @@ export function savePost(doc?: Doc) {
 export const postSaved = () => !!now?.saved;
 
 /** 読み直した写真を当てはめて、開ける形にする */
-export function openWork(w: PostWork): { doc: Doc; miss: number; talk: Talk | null } {
+export function openWork(w: Pick<PostWork, 'doc' | 'shots'> & { talk?: Talk | null }): { doc: Doc; miss: number; talk: Talk | null } {
   const { doc, miss } = relink(normalizeDoc(w.doc), w.shots);
   return { doc, miss, talk: w.talk ?? null };
 }
