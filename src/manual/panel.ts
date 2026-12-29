@@ -2,7 +2,7 @@
 import { NO_TONE } from '../doc/types';
 import type { Layer, LogoLayer, Page, PenKind, PenLayer, PhotoLayer, TextLayer } from '../doc/types';
 import { COLORS, FONTS, LOGO_SHAPES } from '../finish';
-import { BLUR_STRENGTH, eyeBase, eyeRef } from '../doc/model';
+import { blurEllipses, BLUR_STRENGTH, eyeBase, eyeRef, setEllipses } from '../doc/model';
 import type { EyeTune } from '../doc/model';
 import { photoMatrix } from '../doc/render';
 import { PART_LABEL, scaleOf } from '../render';
@@ -15,6 +15,9 @@ import { newLayer } from './deps';
 import { DASH, END_L, END_R, MARKER_SEE, maxWidth, PEN_COLORS, PEN_NAME, SMOOTH } from './penbar';
 import { EYE_MAX, EYE_MIN } from './stage';
 import './panel.css';
+
+/** 1 枚の写真に置けるぼかしの数 */
+const BLUR_MAX = 8;
 import { switchHtml } from '../ui/motion';
 
 /** ロゴの色は types.ts にまだ無いが、描画側（src/doc/render.ts）は color があれば使う */
@@ -102,7 +105,7 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
   /** 今直している目の値（両目一緒なら 1 つ目） */
   const tuneNow = (l: Layer | undefined) => {
     const T = l?.kind === 'photo' ? ed.tunes(l) : [];
-    return T[ed.eye ?? 0] ?? T[0];
+    return T[(T.length && ed.eyeOf(l as PhotoLayer)) || 0];
   };
   const act = (a: string, icon: string, label: string, text = '', off = false) =>
     `<button class="${text ? 'mn-chip' : 'mn-ib sm'}" data-a="${a}" aria-label="${label}" title="${label}" ${off ? 'disabled' : ''}>${icon ? ic(icon, 18) : ''}${text}</button>`;
@@ -193,22 +196,27 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     if (!l.shotId) return '<p class="mn-note">写真を入れると、ぼかしの大きさと位置を変えられます。</p>';
     const T = ed.tunes(l), auto = ed.hasAutoEyes(l);
     const put = `<div class="mn-chips">${act('eyes2', 'blur', '両目の位置にぼかしの楕円を置く', '両目に置く')}${act('eyes1', 'blur', '片目の位置にぼかしの楕円を置く（横顔など）', '片目に置く')}</div>`;
-    if (!T.length) return `<p class="mn-warn">${ic('warn', 16)}この写真は目が見つからず、まだぼかしていません。手で楕円を置いてください。</p>${n === 1 ? put : ''}`;
+    if (!T.length) return `<p class="mn-warn">${ic('warn', 16)}この写真は目が見つからず、まだぼかしていません。隠したい所に手で置いてください。</p>${n === 1 ? put : ''}`;
     const t = tuneNow(l)!;
-    const far = auto ? 200 : 600;
-    // 画面で左に見える方を「左の目」と呼ぶ
-    const base = eyeBase(ed.ctx.photo(l.shotId)!);
-    const L = eyeRef(base, 0).cx <= eyeRef(base, 1).cx ? 0 : 1;
+    const own = ed.ownBlur(l), at = ed.eyeOf(l);
+    const far = auto && !own ? 200 : 800;
+    // 2 つのときは画面での左右、3 つからは写真の上に出す番号で呼ぶ
+    const E = blurEllipses(l, eyeBase(ed.ctx.photo(l.shotId)!));
+    const L = E.length > 1 && E[0].cx > E[1].cx ? 1 : 0;
+    const names: [number | null, string][] = T.length === 2 ? [[null, '両方一緒'], [L, '左'], [1 - L, '右']] : [[null, '全部一緒'], ...T.map((_, i): [number, string] => [i, String(i + 1)])];
+    // 自動で見つけた目は、最後の 1 つを消せない（「目元をぼかす」を切る）
+    const more = n === 1 ? `<div class="mn-chips">${act('eyeAdd', 'plus', 'ぼかしの楕円を 1 つ足す', 'ぼかしを足す', T.length >= BLUR_MAX)}${T.length > 1 || !auto ? act('eyeDel', 'trash', '選んでいるぼかしを消す', '選んだ分を消す', T.length > 1 && at === null) : ''}</div>` : '';
     return `
       ${n === 1 ? `<button class="mn-chip wide ${ed.blurring ? 'on' : ''}" data-a="blurOn" aria-pressed="${!!ed.blurring}">${ic(ed.blurring ? 'check' : 'move', 18)}${ed.blurring ? '写真の上で調整中' : '写真の上で動かす・大きさを変える'}</button>` : ''}
-      ${T.length > 1 ? `<div class="mn-row"><span>直す目</span><div class="mn-seg" role="group" aria-label="直す目">${([[null, '両目一緒'], [L, '左の目'], [1 - L, '右の目']] as const).map(([v, t]) => `<button class="${ed.eye === v ? 'on' : ''}" aria-pressed="${ed.eye === v}" data-eye="${v ?? ''}">${t}</button>`).join('')}</div></div>` : ''}
+      ${more}
+      ${T.length > 1 ? `<div class="mn-row"><span>直す所</span><div class="${T.length > 2 ? 'mn-chips' : 'mn-seg'}" role="group" aria-label="直すぼかし">${names.map(([v, t]) => `<button class="${T.length > 2 ? 'mn-chip s ' : ''}${at === v ? 'on' : ''}" aria-pressed="${at === v}" data-eye="${v ?? ''}">${t}</button>`).join('')}</div></div>` : ''}
       ${slider('横の大きさ', 'eye.w', t.w, EYE_MIN * 100, EYE_MAX * 100, 1, 100, '%')}
       ${slider('縦の大きさ', 'eye.h', t.h, EYE_MIN * 100, EYE_MAX * 100, 1, 100, '%')}
       ${slider('左右の位置', 'eye.dx', t.dx, -far, far, 1, 100)}
       ${slider('上下の位置', 'eye.dy', t.dy, -far, far, 1, 100)}
       ${slider('強さ', 'blurStrength', l.blurStrength ?? BLUR_STRENGTH, 1, 10)}
-      <p class="mn-note">強さを上げると、ふちがなめらかに広がります。</p>
-      <div class="mn-chips">${act('blur0', 'undo', auto ? 'ぼかしの位置と大きさを自動に戻す' : 'ぼかしの大きさを初めに戻す', auto ? 'ぼかしを自動の位置に戻す' : 'ぼかしの大きさを戻す', !l.blurs && !l.blurScale)}</div>
+      <p class="mn-note">強さを上げると、ふちがなめらかに広がります。</p>${own && l.pairId && ed.link ? '<p class="mn-note">ぼかしを足す・消すと、位置と大きさはこの写真だけに効きます。</p>' : ''}
+      <div class="mn-chips">${act('blur0', 'undo', auto ? 'ぼかしの位置と大きさを自動に戻す' : 'ぼかしの大きさを初めに戻す', auto ? (own ? '足した分も消して自動に戻す' : 'ぼかしを自動の位置に戻す') : 'ぼかしの大きさを戻す', !l.blurs && !l.blurScale)}</div>
       ${auto || n > 1 ? '' : `<p class="mn-sub">楕円を置き直す</p>${put}`}`;
   };
 
@@ -425,20 +433,45 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
   const applyEye = (k: keyof EyeTune, v: number, live: boolean) =>
     ed.editPhoto(photoIds(), (l) => {
       const now = tuneNow(l);
-      return now ? ed.withTunes(l, ed.tunes(l).map((t, i, T) => (ed.eye !== null && T.length > 1 && i !== ed.eye ? t : { ...t, [k]: k === 'w' || k === 'h' ? v : t[k] + v - now[k] }))) : l;
+      return now ? ed.withTunes(l, ed.tunes(l).map((t, i) => (i !== (ed.eyeOf(l) ?? i) ? t : { ...t, [k]: k === 'w' || k === 'h' ? v : t[k] + v - now[k] }))) : l;
     }, live);
-  /** 目が見つからない写真に、手で楕円を置く。今見えている所の真ん中の少し上 */
-  const placeEyes = (l: PhotoLayer, n: number) => {
+  /** 手で楕円を置く所（写真の座標）。今見えている所の真ん中の少し上 */
+  const spot = (l: PhotoLayer) => {
     const src = l.shotId ? ed.ctx.photo(l.shotId) : undefined;
     const M = photoMatrix(l, ed.page, ed.ctx, { pages: ed.doc.pages });
-    if (!src || !M) return;
-    const a = eyeBase(src), s = scaleOf(M) ** 2;
+    if (!src || !M) return null;
+    const s = scaleOf(M) ** 2;
     const X = l.w / 2 - M[4], Y = l.h * 0.4 - M[5];
-    const cx = (M[0] * X + M[1] * Y) / s, cy = (M[2] * X + M[3] * Y) / s;
+    return { a: eyeBase(src), cx: (M[0] * X + M[1] * Y) / s, cy: (M[2] * X + M[3] * Y) / s };
+  };
+  /** 楕円を足す（i がなければ）・i 番目を消す。この写真だけに効く */
+  const changeEyes = (l: PhotoLayer, i?: number) => {
+    const p = spot(l);
+    if (!p) return;
+    let E = blurEllipses(l, p.a);
+    if (i !== undefined) E = E.filter((_, j) => j !== i);
+    else {
+      // 大きさは今あるものに合わせ、重なって見失わないように空いた所へ置く
+      const { rx, ry } = E[E.length - 1] ?? eyeRef(p.a, 0);
+      let { cx, cy } = p;
+      while (E.some((e) => Math.hypot(e.cx - cx, e.cy - cy) < rx * 1.8)) cy += rx * 0.5;
+      E = [...E, { cx, cy, rx, ry }];
+    }
+    // 1 つだけ選んでおく（全部一緒のままだと、次に動かしたとき、ほかのぼかしまでずれる）
+    ed.eye = E.length > 1 ? E.length - 1 : null;
+    ed.blur = E.length ? l.id : null;
+    ed.crop = null;
+    ed.edit((q) => mapLayers(q, new Set([l.id]), (x) => setEllipses(x as PhotoLayer, p.a, E)));
+  };
+  /** 目が見つからない写真に、両目または片目の楕円を置く */
+  const placeEyes = (l: PhotoLayer, n: number) => {
+    const p = spot(l);
+    if (!p) return;
+    const { a, cx, cy } = p;
     const gap = n > 1 ? (eyeRef(a, 1).cx - eyeRef(a, 0).cx) / 2 : 0;
     ed.eye = null;
     ed.blur = l.id;
-    ed.editPhoto([l.id], (q) => ed.withTunes(q, Array.from({ length: n }, (_, i) => {
+    ed.editPhoto([l.id], (q) => ed.withTunes({ ...q, blurs: undefined }, Array.from({ length: n }, (_, i) => {
       const r = eyeRef(a, i);
       const z = q.blurScale?.[i] ?? q.blurScale?.[0] ?? { w: 1, h: 1 };
       return { ...z, dx: (cx + (i ? gap : -gap) - r.cx) / r.rx, dy: (cy - r.cy) / r.rx };
@@ -644,6 +677,8 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
         ed.crop = null;
         return ed.emit('view');
       case 'blur0': return ed.resetBlur(photoIds());
+      case 'eyeAdd': return changeEyes(one as PhotoLayer);
+      case 'eyeDel': return changeEyes(one as PhotoLayer, ed.eyeOf(one as PhotoLayer) ?? 0);
       case 'eyes1': case 'eyes2': return placeEyes(one as PhotoLayer, d.a === 'eyes2' ? 2 : 1);
       case 'tone0': return apply('tone', { ...NO_TONE }, false);
       case 'freeLabel': return freeLabel(one as PhotoLayer);

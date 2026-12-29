@@ -23,7 +23,7 @@ export class Ed {
   crop: string | null = null;
   /** 写真の上で目元ぼかしの楕円を直しているレイヤー（使うときは blurring を見る） */
   blur: string | null = null;
-  /** 直す目（0・1 = 片方ずつ、null = 両目一緒） */
+  /** 直すぼかし（何番目か。null = 全部一緒）。読むときは eyeOf を使う */
   eye: number | null = null;
   /** その場で打ち直している文字レイヤー */
   editing: string | null = null;
@@ -214,6 +214,12 @@ export class Ed {
     const b = this.eyesBase(l);
     return b ? eyeTunes(l, b) : [];
   }
+  /** 直しているのは何番目のぼかしか。ほかの写真で選んだ番号が残っていて、この写真にないときは null（全部一緒） */
+  eyeOf(l: PhotoLayer): number | null {
+    return this.eye !== null && this.eye < this.tunes(l).length ? this.eye : null;
+  }
+  /** ぼかしを足した・消した写真か */
+  ownBlur = (l: PhotoLayer) => !!l.blurs?.own && l.blurs.shot === l.shotId;
   /** 目を自動で見つけられた写真か */
   hasAutoEyes(l: PhotoLayer): boolean {
     return !!this.eyesBase(l)?.eyes.length;
@@ -224,6 +230,8 @@ export class Ed {
   }
   /** a → b と直したのに合わせて、ペアの相手 m の楕円も直す */
   private followBlur(a: PhotoLayer, b: PhotoLayer, m: PhotoLayer): PhotoLayer {
+    // 足した・消した写真は数や順番が違う。合わせて動かすと、相手の目が出てしまうことがある
+    if (this.ownBlur(b) || this.ownBlur(m)) return m;
     const A = this.tunes(a), B = this.tunes(b), t = this.tunes(m);
     const sized = B.some((x, i) => A[i] && (Math.abs(A[i].w - x.w) > 1e-6 || Math.abs(A[i].h - x.h) > 1e-6));
     if (!t.length) return sized ? { ...m, blurScale: b.blurScale } : m;
@@ -238,7 +246,7 @@ export class Ed {
     const set = new Set(ids);
     const pairs = new Set(this.page.layers.flatMap((l) => (this.link && set.has(l.id) && l.kind === 'photo' && l.pairId ? [l.pairId] : [])));
     const one = (l: Layer): Layer => {
-      if (l.kind !== 'photo' || !(set.has(l.id) || (l.pairId && pairs.has(l.pairId)))) return l;
+      if (l.kind !== 'photo' || !(set.has(l.id) || (l.pairId && pairs.has(l.pairId) && !this.ownBlur(l)))) return l;
       const n = { ...l, blurs: undefined, blurScale: undefined };
       return !l.shotId || this.hasAutoEyes(l) ? n : { ...this.withTunes(l, this.tunes(l).map((t) => ({ ...t, w: 1, h: 1 }))), blurScale: undefined };
     };

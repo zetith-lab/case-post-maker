@@ -86,7 +86,7 @@ export interface PhotoLayer extends LayerBase {
    * 手で動かした目元ぼかしの位置（写真の解析の座標）。無ければ自動で見つけた目の位置。
    * shot はどの写真の上で動かしたか。写真が入れ替わっていたら使わない（別の写真の位置でぼかして、目が出てしまわないように）
    */
-  blurs?: { shot: string; eyes: Ellipse[] };
+  blurs?: { shot: string; eyes: Ellipse[]; /** ぼかしを足した・消した写真。前後で数や順番が違うので、ペアの相手とは連動させない */ own?: true };
   /** 目元ぼかしの強さ 1〜10（ふちのなめらかさ）。無ければ 6 */
   blurStrength?: number;
   /**

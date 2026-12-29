@@ -364,7 +364,7 @@ function toBlurs(x: unknown): Pick<PhotoLayer, 'blurs'> {
   const o = obj(x);
   if (typeof o.shot !== 'string' || !Array.isArray(o.eyes)) return {};
   const ok = (e: unknown): e is Ellipse => isObj(e) && [e.cx, e.cy, e.rx, e.ry].every((n) => typeof n === 'number' && Number.isFinite(n)) && (e.rx as number) > 0 && (e.ry as number) > 0;
-  return o.eyes.every(ok) ? { blurs: { shot: o.shot, eyes: o.eyes.map(({ cx, cy, rx, ry }) => ({ cx, cy, rx, ry })) } } : {};
+  return o.eyes.every(ok) ? { blurs: { shot: o.shot, eyes: o.eyes.map(({ cx, cy, rx, ry }) => ({ cx, cy, rx, ry })), ...(o.own === true && { own: true as const }) } } : {};
 }
 
 /** ぼかしの大きさと強さ。大きさは 1 つでも壊れていれば捨てる */
@@ -546,6 +546,12 @@ export const setEyeTunes = (l: PhotoLayer, a: EyeBase, t: EyeTune[]): PhotoLayer
   ...l,
   blurScale: t.length ? t.map(({ w, h }) => ({ w, h })) : l.blurScale,
   blurs: l.shotId && t.length
-    ? { shot: l.shotId, eyes: t.map((x, i) => { const r = eyeRef(a, i); return { cx: r.cx + x.dx * r.rx, cy: r.cy + x.dy * r.rx, rx: r.rx * x.w, ry: r.ry * x.h }; }) }
+    ? { shot: l.shotId, eyes: t.map((x, i) => { const r = eyeRef(a, i); return { cx: r.cx + x.dx * r.rx, cy: r.cy + x.dy * r.rx, rx: r.rx * x.w, ry: r.ry * x.h }; }), ...(l.blurs?.own && l.blurs.shot === l.shotId && { own: true as const }) }
     : undefined,
 });
+/** ぼかしを足す・消す。残りの楕円の位置と大きさは変えない */
+export function setEllipses(l: PhotoLayer, a: EyeBase, eyes: Ellipse[]): PhotoLayer {
+  if (!l.shotId) return l;
+  const n: PhotoLayer = { ...l, blurs: { shot: l.shotId, eyes, own: true } };
+  return { ...n, blurScale: eyes.length ? eyeTunes(n, a).map(({ w, h }) => ({ w, h })) : undefined };
+}

@@ -190,14 +190,14 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
   let grip = 0;
   const eyesHtml = (l: PhotoLayer) => {
     const E = eyesOf(l)?.eyes ?? [];
-    const at = Math.min(ed.eye ?? grip, E.length - 1);
+    const at = Math.min(ed.eyeOf(l) ?? grip, E.length - 1);
     const mid = E.reduce((t, e) => t + e.x, 0) / (E.length || 1);
     return E.map((e, i) => {
       const w = e.rx * 2 * z, hh = e.ry * 2 * z;
       // 小さいときは、相手の目と反対側と下だけにする
       const side = E.length > 1 && w < 90 ? [e.x > mid ? 'r' : 'l'] : ['l', 'r'];
       const hs = i !== at ? [] : [...side, ...(hh < 60 ? ['b'] : ['t', 'b'])];
-      return `<div class="mn-eye ${ed.eye === null || ed.eye === i ? 'on' : ''}" style="left:${(e.x - e.rx) * z}px;top:${(e.y - e.ry) * z}px;width:${w}px;height:${hh}px">${hs.map((k) => `<i class="mn-eh ${k}" data-eh="${i}${k}"></i>`).join('')}</div>`;
+      return `<div class="mn-eye ${(ed.eyeOf(l) ?? i) === i ? 'on' : ''}" style="left:${(e.x - e.rx) * z}px;top:${(e.y - e.ry) * z}px;width:${w}px;height:${hh}px">${E.length > 2 ? `<b>${i + 1}</b>` : ''}${hs.map((k) => `<i class="mn-eh ${k}" data-eh="${i}${k}"></i>`).join('')}</div>`;
     }).join('');
   };
   const overlay = () => {
@@ -492,9 +492,9 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     const at0 = E?.eyes[i];
     if (!E || !at0) return;
     grip = i;
-    if (ed.eye !== null && ed.eye !== i) ed.eye = i;
+    if (ed.eyeOf(l) !== null) ed.eye = i;
     ed.emit('view');
-    const only = ed.eye;
+    const only = ed.eyeOf(l);
     const { M, s } = E;
     begin(e, new Set(ed.page.layers.map((q) => q.id)), (x, y) => {
       const [dx, dy] = rot(x - gest!.sx, y - gest!.sy, -l.rot);

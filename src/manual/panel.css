@@ -25,6 +25,7 @@
 
 /* 写真の上の、目元ぼかしの楕円 */
 .mn-eye { position: absolute; box-sizing: border-box; border-radius: 50%; border: 2px dashed rgba(255, 255, 255, .85); cursor: move; pointer-events: auto; touch-action: none; }
+.mn-eye b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
 .mn-eye.on { border: 2px solid var(--m-ac); }
 .mn-eh { position: absolute; width: 16px; height: 16px; margin: -8px; border-radius: 50%; background: #fff; border: 2px solid var(--m-ac); pointer-events: auto; touch-action: none; }
 /* 押せる範囲は外側へだけ広げる（内側へ広げると、小さい楕円のまん中をつかめない） */
