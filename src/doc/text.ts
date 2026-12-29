@@ -240,9 +240,13 @@ export function drawText(c: CanvasRenderingContext2D, layer: TextLayer) {
   const L = layoutText(layer);
   c.save();
   if (band) {
+    // 帯だけを透かす。文字は濃いまま
+    const a = c.globalAlpha;
+    c.globalAlpha = a * (band.opacity ?? 1);
     c.fillStyle = band.color;
     roundRect(c, 0, 0, layer.w, layer.h, Math.max(0, band.radius));
     c.fill();
+    c.globalAlpha = a;
   }
   c.textBaseline = 'alphabetic';
   c.lineJoin = 'round';

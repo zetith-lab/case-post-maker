@@ -769,7 +769,7 @@ export function makeStage(ed: Ed, ctx: RenderCtx, on: { zoom(z: number): void; p
     Object.assign(ta.style, {
       left: `${l.x * z}px`, top: `${l.y * z}px`, width: `${l.w * z}px`, height: `${l.h * z}px`, transform: `rotate(${l.rot}deg)`,
       font: `${l.weight} ${l.size * z}px/${l.lineHeight} ${l.font}`, letterSpacing: `${l.letterSpacing * z}px`, color: l.color,
-      background: l.band?.color ?? 'transparent', borderRadius: `${(l.band?.radius ?? 0) * z}px`, padding: `${p}px`, textAlign: l.align,
+      background: l.band ? `color-mix(in srgb, ${l.band.color} ${(l.band.opacity ?? 1) * 100}%, transparent)` : 'transparent', borderRadius: `${(l.band?.radius ?? 0) * z}px`, padding: `${p}px`, textAlign: l.align,
       writingMode: l.vertical ? 'vertical-rl' : 'horizontal-tb',
     });
     if (gut) ta.style[l.vertical ? 'paddingTop' : 'paddingLeft'] = `${p + gut}px`;

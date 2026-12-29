@@ -118,8 +118,8 @@ export interface TextLayer extends LayerBase {
   /** 行の高さ（文字の大きさに対する倍率） */
   lineHeight: number;
   letterSpacing: number;
-  /** 文字の後ろの帯 */
-  band: { color: string; padding: number; radius: number } | null;
+  /** 文字の後ろの帯。opacity は帯だけの濃さ（0〜1。なければ 1） */
+  band: { color: string; padding: number; radius: number; opacity?: number } | null;
   /** 行頭の記号 */
   bullet: 'none' | 'check' | 'dot';
   /** 一部の行だけ色を変える（行番号 → 色） */

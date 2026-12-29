@@ -155,7 +155,10 @@ export function openManual(opts: ManualOptions): void {
     const s = short() / 1080;
     const W = ed.page.w;
     if (k === 'note') {
-      const [t] = add([...noteLayers(ed.page, '説明を入力', W * 0.36, ed.page.h * 0.42, s, lineColor())], false);
+      const [n, line] = noteLayers(ed.page, '説明を入力', W * 0.36, ed.page.h * 0.42, s, lineColor());
+      // 白い帯の説明がもうあれば、帯の透明度をそろえる
+      const was = ed.page.layers.filter((l): l is TextLayer => l.kind === 'text' && l.band?.color === n.band!.color).pop();
+      const [t] = add([was ? { ...n, band: { ...n.band!, opacity: was.band!.opacity } } : n, line], false);
       return stage.startText(t.id);
     }
     const T: Record<string, Partial<TextLayer>> = {

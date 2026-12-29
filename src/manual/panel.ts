@@ -172,8 +172,8 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       ${seg('行の頭', 'bullet', l.bullet, [['none', 'なし'], ['check', '✓'], ['dot', '・']])}
       ${slider('行の間隔', 'lineHeight', l.lineHeight, 0.8, 3, 0.05)}
       ${slider('文字の間隔', 'letterSpacing', l.letterSpacing, -10, 60)}`) +
-      sec('band', 'band', '帯・縁取り', `文字の後ろの帯・文字の線${many ? '・行ごとの大きさと色' : ''}`, list(l.band && `${dot(l.band.color)}帯`, l.stroke && '縁取り', l.lineColors && Object.keys(l.lineColors).length > 0 && '行ごとの色', l.lineSizes && Object.keys(l.lineSizes).length > 0 && '行ごとの大きさ') || 'なし', `
-      ${tgl('帯を付ける', 'band', !!l.band)}${l.band ? colors('帯の色', 'band.color', l.band.color) + slider('余白', 'band.padding', l.band.padding, 0, 120) + slider('角の丸み', 'band.radius', l.band.radius, 0, 120) : ''}
+      sec('band', 'band', '帯・縁取り', `文字の後ろの帯・文字の線${many ? '・行ごとの大きさと色' : ''}`, list(l.band && `${dot(l.band.color)}帯${(l.band.opacity ?? 1) < 1 ? ` ${Math.round(l.band.opacity! * 100)}%` : ''}`, l.stroke && '縁取り', l.lineColors && Object.keys(l.lineColors).length > 0 && '行ごとの色', l.lineSizes && Object.keys(l.lineSizes).length > 0 && '行ごとの大きさ') || 'なし', `
+      ${tgl('帯を付ける', 'band', !!l.band)}${l.band ? colors('帯の色', 'band.color', l.band.color) + slider('透明度', 'band.opacity', l.band.opacity ?? 1, 0, 100, 1, 100, '%') + '<p class="mn-sub">帯だけが透けます。文字は濃いままです</p>' + (n === 1 && ed.page.layers.some((o) => o.id !== l.id && o.kind === 'text' && o.band && !o.locked) ? `<div class="mn-chips">${act('bandAll', '', 'このページのほかの帯も、同じ透明度にする', 'ほかの帯も同じ透明度に')}</div>` : '') + slider('余白', 'band.padding', l.band.padding, 0, 120) + slider('角の丸み', 'band.radius', l.band.radius, 0, 120) : ''}
       ${tgl('縁取り（文字の線）', 'stroke', !!l.stroke)}${l.stroke ? colors('縁の色', 'stroke.color', l.stroke.color) + slider('縁の太さ', 'stroke.width', l.stroke.width, 1, 40) : ''}
       ${many ? `<p class="mn-sub">行ごとの大きさ（%）</p>${lines.map((t, i) => slider(esc(t.slice(0, 5) || `${i + 1} 行目`), `lineSizes.${i}`, Math.round((l.lineSizes?.[i] ?? 1) * 100), 40, 250)).join('')}
       <p class="mn-sub">行ごとの色</p>${lines.map((t, i) => colors(esc(t.slice(0, 5) || `${i + 1} 行目`), `lineColors.${i}`, l.lineColors?.[i] ?? null, '文字の色と同じ')).join('')}` : ''}`)
@@ -402,7 +402,7 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
     }
     if (f.startsWith('stroke.') && l.kind === 'shape' && !l.stroke) l = { ...l, stroke: { width: 6, color: '#111111' } };
     const n = put(l, f, v);
-    return n.kind === 'text' && !/^(color|lineColors|band\.(color|radius)|stroke|opacity|[xy]$)/.test(f) ? fitText(n) : n;
+    return n.kind === 'text' && !/^(color|lineColors|band\.(color|radius|opacity)|stroke|opacity|[xy]$)/.test(f) ? fitText(n) : n;
   };
   /** 切り取らない画像は、元の縦横比に戻す */
   const natural = (l: Extract<Layer, { kind: 'image' }>) => {
@@ -612,6 +612,11 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       case 'flip': {
         const b = union(S.map(aabb));
         return ed.edit((p) => mapLayers(p, ed.sel, (l) => flipAbout(l, b.x + b.w / 2)));
+      }
+      case 'bandAll': {
+        const o = one?.kind === 'text' ? one.band?.opacity ?? 1 : 1;
+        ed.edit((p) => ({ ...p, layers: p.layers.map((l) => (l.kind === 'text' && l.band && !l.locked ? { ...l, band: { ...l.band, opacity: o } } : l)) }));
+        return hook.toast(`このページの帯を ${Math.round(o * 100)}% にそろえました`);
       }
       case 'dup': return hook.duplicate();
       case 'del': return hook.remove();

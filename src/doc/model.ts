@@ -436,7 +436,7 @@ function normalizeLayer(x: unknown, page: Page): Layer | null {
         vertical: x.vertical === true,
         lineHeight: toNum(x.lineHeight, dl.lineHeight, 0.5, 10),
         letterSpacing: toNum(x.letterSpacing, 0),
-        band: isObj(x.band) ? { color: str(x.band.color, '#111111'), padding: toNum(x.band.padding, 0, 0), radius: toNum(x.band.radius, 0, 0) } : null,
+        band: isObj(x.band) ? { color: str(x.band.color, '#111111'), padding: toNum(x.band.padding, 0, 0), radius: toNum(x.band.radius, 0, 0), ...(toNum(x.band.opacity, 1, 0, 1) < 1 ? { opacity: toNum(x.band.opacity, 1, 0, 1) } : {}) } : null,
         bullet: oneOf(x.bullet, ['none', 'check', 'dot'] as const, 'none'),
         ...(sizes.length ? { lineSizes: Object.fromEntries(sizes) as Record<number, number> } : {}),
         ...(colors.length ? { lineColors: Object.fromEntries(colors) as Record<number, string> } : {}),
