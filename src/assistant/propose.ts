@@ -166,6 +166,8 @@ export function proposer(start: Doc) {
         const w = risky(t);
         return w.length ? `<small class="pt-w">避けたい表現：${esc(w.join('、'))}</small>` : '';
       };
+      /** Instagram のキャプションは 2,200 文字まで */
+      const count = (t: string) => `${t.length.toLocaleString()} 文字${t.length > 2200 ? '<span class="pt-w">Instagram の上限（2,200 文字）を超えています</span>' : ''}`;
       const option = (k: 'title' | 'lead', v: string, label: string) => {
         const on = flat(talk.draft[k]) === flat(v);
         return `<button class="pt-o ${on ? 'on' : ''}" data-o="${k}" data-v="${esc(v)}" aria-pressed="${on}"><small>${label}</small><b>${v ? esc(v).replace(/\s*／\s*/g, '<br>') : 'なし'}</b>${v ? warn(v) : ''}</button>`;
@@ -183,8 +185,8 @@ export function proposer(start: Doc) {
       const result = (r: Reply) => `<section class="pt-out">
           <div class="pt-h"><b>2 ページ目の説明</b></div>
           <div class="pt-3">${([['pre', '術前'], ['post1', '変化'], ['post2', '工夫']] as [keyof Notes, string][]).map(([k, l]) => `<label class="pt-f"><span>${l}</span><input data-n="${k}" value="${esc(r.notes[k])}"></label>`).join('')}</div>${warn(Object.values(r.notes).join('\n'))}
-          ${r.caption ? `<div class="pt-h"><b>キャプション</b><button class="mn-btn" data-cap>${ic('copy', 18)}コピー</button></div><textarea class="pt-cap" data-c rows="10" aria-label="キャプション">${esc(r.caption)}</textarea>${warn(r.caption)}` : ''}
-          <div class="pt-f"><span>直してほしいこと</span><div class="pt-q">${['もう少しやわらかく', '短く', '別の方向の案を'].map((t) => `<button data-q="${t}">${t}</button>`).join('')}</div><textarea data-fix rows="2" aria-label="直してほしいこと" placeholder="例：2行の見出しを、もう少し上品に">${esc(talk.fix)}</textarea></div>
+          ${r.caption ? `<div class="pt-h"><b>キャプション</b><button class="mn-btn" data-cap>${ic('copy', 18)}コピー</button></div><textarea class="pt-cap" data-c rows="10" aria-label="キャプション">${esc(r.caption)}</textarea><small data-cn>${count(r.caption)}</small>${warn(r.caption)}` : ''}
+          <div class="pt-f"><span>直してほしいこと</span><div class="pt-q">${['キャプションをもっと詳しく', 'もう少しやわらかく', '短く', '別の方向の案を'].map((t) => `<button data-q="${t}">${t}</button>`).join('')}</div><textarea data-fix rows="2" aria-label="直してほしいこと" placeholder="例：2行の見出しを、もう少し上品に">${esc(talk.fix)}</textarea></div>
           <button class="mn-btn" data-again>再提案してもらう</button></section>`;
       /** 選んだ案の印と、避けたい表現だけを描き直す（入力中の欄は触らない） */
       const mark = () => {
@@ -279,7 +281,7 @@ export function proposer(start: Doc) {
         else {
           const r = talk.replies[talk.i];
           if (t.dataset.n) (r.notes[t.dataset.n as 'pre'] = t.value.trim()), (r.edited = true);
-          else if ('c' in t.dataset) (r.caption = t.value), (r.edited = true);
+          else if ('c' in t.dataset) (r.caption = t.value), (r.edited = true), ($('[data-cn]').innerHTML = count(r.caption));
         }
         clearTimeout(later);
         later = window.setTimeout(() => savePost(), 600);
