@@ -2,6 +2,7 @@
 import * as dbx from '../dropbox';
 import { icon } from '../icons';
 import * as MS from '../master';
+import * as PF from '../profile';
 import { pop, skeleton, toast } from '../ui/motion';
 import { giveFiles } from './files';
 import { startManual } from './manual-bridge';
@@ -13,7 +14,7 @@ import { workFor, workTitle, type ManualWork } from './works';
 import { postOpen } from './post-key';
 import { setTalk } from './propose';
 import { clearQuery, showTop } from './top';
-import { keepMade, openTypes, refreshTypes } from './types';
+import { openTypes, refreshTypes } from './types';
 import { applyWork, clinicName, dropWork, hasPhotos, host, loading, loadSessions, loadTypes, loadWork, reset, retry, roundWord, S, setEntry, useRoot } from './state';
 
 export type Dest = 'types' | 'manual' | 'post';
@@ -32,10 +33,16 @@ let cur: { path: string; list: dbx.Session[]; made: dbx.Created[] | null; on: Se
 /** 写真の流れの中から戻る（端末の写真から作っているときは、その画面へ） */
 export const backToPatient = () => (S.patient ? void openPatient(S.patient, dest) : host.go.local());
 
+const clinicOf = (p: dbx.Patient) => {
+  const n = dbx.clinicLabel(p.clinic);
+  return PF.clinics.find((c) => n && (c.name.startsWith(n) || (n === '心斎橋' && c.id === 'osaka')))?.id ?? '';
+};
 /** resume に作品を渡すと、その作品の続きを開く（③） */
 export async function openPatient(p: dbx.Patient, to: Dest = 'types', resume: boolean | ManualWork = false) {
   dest = to;
   useRoot();
+  // 院は、患者のフォルダの院に合わせる（写真の画面で変えられる）
+  if (to === 'types') setEntry({ clinicId: clinicOf(p) });
   if (S.patient?.path !== p.path || !hasPhotos()) reset(p, []);
   if (cur?.path === p.path) draw(p);
   else {
@@ -130,7 +137,7 @@ const next = (p: dbx.Patient) => {
   void startManual({ from: 'blank' }, () => void openPatient(p, 'manual'));
 };
 
-/** 押すとすぐ型の画面へ進み、読み込みは裏で続ける */
+/** 押すとすぐ写真の画面へ進み、読み込みは裏で続ける */
 async function load(p: dbx.Patient, sel: dbx.Session[]) {
   clearQuery();
   const job = loadSessions(p, sel, stepLoad);
@@ -209,7 +216,6 @@ async function resumeWork(p: dbx.Patient, m?: ManualWork) {
   await Promise.all([openPhotos(), loadTypes().catch(() => {})]);
   if (!(await job)) return;
   const miss = applyWork(w);
-  keepMade();
   if (host.screen() === 'as-photos') openPhotos();
   if (miss) toast(`見つからない写真が ${miss} 枚ありました。その分は選び直してください`, { ms: 6000 });
 }

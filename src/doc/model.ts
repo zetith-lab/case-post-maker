@@ -414,6 +414,7 @@ function normalizeLayer(x: unknown, page: Page): Layer | null {
         ...toBlurs(x.blurs),
         ...toBlurTune(x),
         blackBg: toNum(x.blackBg, 0, 0, 100),
+        ...(x.clear === true ? { clear: true } : {}),
         colorMatch: toNum(x.colorMatch, dl.colorMatch, 0, 1),
         tone: toTone(x.tone),
         label: label && typeof obj(x.label).text === 'string' ? { text: obj(x.label).text as string, ...label } : null,

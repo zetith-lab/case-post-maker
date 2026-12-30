@@ -96,6 +96,8 @@ export interface PhotoLayer extends LayerBase {
   blurScale?: { w: number; h: number }[];
   /** 背景を黒くする強さ 0〜100（0 = そのまま） */
   blackBg: number;
+  /** 背景を透明にする（人物だけを切り抜く。シンプルの「背景を透明にする」） */
+  clear?: boolean;
   /** 術前・術後の色をそろえる強さ 0〜1 */
   colorMatch: number;
   tone: Tone;
@@ -244,6 +246,10 @@ export interface CaseType {
   label: Omit<PhotoLabel, 'text'> | null;
   blurEyes: boolean;
   blackBg: number;
+  /** 写真の間のすき間（写真欄の位置には、もう入っている）。color が null なら透明 */
+  gap?: { size: number; color: string | null };
+  /** 背景を透明にする */
+  clear?: boolean;
   /** 提案する角度（順番どおりに作品のページを作る） */
   angles: Angle[];
   /** この型を出す院（空 = 全院） */

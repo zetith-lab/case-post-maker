@@ -80,8 +80,8 @@ export async function askKey(changed: () => void) {
   };
 
   if (open) {
-    show('<h3>守屋先生モードを隠す</h3><p>この端末の TOP から消します。もう一度出すには、鍵が必要です。</p>', '<button class="go" data-ok>隠す</button>', 'やめる');
-    box.querySelector<HTMLElement>('[data-ok]')!.onclick = () => (setOpen(false), close(), changed(), toast('守屋先生モードを隠しました'));
+    show('<h3>AKI Studio を隠す</h3><p>この端末の TOP から消します。もう一度出すには、鍵が必要です。</p>', '<button class="go" data-ok>隠す</button>', 'やめる');
+    box.querySelector<HTMLElement>('[data-ok]')!.onclick = () => (setOpen(false), close(), changed(), toast('AKI Studio を隠しました'));
     return;
   }
   if (!dbx.isLoggedIn()) return show('<h3>鍵</h3><p>先に Dropbox にログインしてください。</p>');
@@ -135,7 +135,7 @@ export async function askKey(changed: () => void) {
     setOpen(true);
     close();
     changed();
-    toast('守屋先生モードを出しました');
+    toast('AKI Studio を出しました');
   };
   ok.onclick = () => void go();
   box.onkeydown = (e) => {

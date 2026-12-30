@@ -48,6 +48,8 @@ export function normalizeCaseType(x: unknown): CaseType | null {
     label: normalizeLabelStyle(x.label),
     blurEyes: x.blurEyes === true,
     blackBg: toNum(x.blackBg, 0, 0, 100),
+    ...(isObj(x.gap) ? { gap: { size: toNum(x.gap.size, 0, 0, 400), color: x.gap.color === null ? null : isStr(x.gap.color) && /^#[0-9a-f]{6}$/i.test(x.gap.color) ? x.gap.color : '#ffffff' } } : {}),
+    ...(x.clear === true ? { clear: true } : {}),
     angles: angles.length ? angles : ['front'],
     clinics: strings(x.clinics),
     ...(isStr(x.use) ? { use: x.use } : {}),

@@ -21,16 +21,19 @@ const place = (root: HTMLElement) => {
 /** 画面を描く。同じ画面の描き直しでは、スクロールの位置を保つ */
 export function view(name: string, html: () => string): HTMLElement {
   const side = host.app.querySelector('.side')?.scrollTop ?? 0;
+  const main = host.app.querySelector('.main')?.scrollTop ?? 0;
   const same = host.screen() === name;
   const restore = host.setScreen(name);
   const root = document.createElement('div');
-  root.className = 'as';
+  root.className = `as v-${name}`;
   root.innerHTML = html();
   place(root);
   host.app.replaceChildren(root);
   restore();
   const s = root.querySelector('.side');
   if (same && s) s.scrollTop = side;
+  const m = root.querySelector('.main');
+  if (same && m && main) m.scrollTop = main;
   return root;
 }
 /** 画面の上に重ねる（大きく見る・全部から選ぶ） */
@@ -74,7 +77,7 @@ export function thumbOf(s: Shot, w: number, h: number): HTMLCanvasElement {
 }
 
 /* ---------- 上の帯 ---------- */
-const STEPS = [['patient', '撮影回'], ['types', '型'], ['photos', '写真'], ['export', '書き出し']] as const;
+const STEPS = [['patient', '撮影回'], ['photos', '写真'], ['export', '書き出し']] as const;
 export type Step = (typeof STEPS)[number][0];
 /** 済んだ所は押して戻れる。戻っても選んだ写真・調整は残る */
 export function bar(now: Step, back: string, right = ''): string {

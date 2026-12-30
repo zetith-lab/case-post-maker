@@ -328,3 +328,53 @@
 .sz-dlg [data-body] { display: grid; gap: 12px; max-height: 60dvh; overflow: auto; padding: 4px; }
 .sz-dlg .sz-dirs { display: grid; gap: 4px; }
 .sz-dlg .sz-dirs button { min-height: 48px; padding: 0 12px; border-radius: 8px; background: var(--sf2); color: var(--fg); text-align: left; display: flex; align-items: center; gap: 8px; }
+
+/* ---------- シンプル：テンプレ・組み合わせ・並べ方 ---------- */
+.as .tpls { padding: 12px 24px 14px; border-bottom: 1px solid var(--sf2); display: grid; gap: 10px; min-width: 0; }
+.as .tpls-h { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.as .tpls-h label, .as .tpls-h > span { display: flex; align-items: center; gap: 12px; }
+.as .tpls-h > span { gap: 24px; }
+.as .tpls-h select { font-size: 15px; padding: 8px 12px; border-radius: 8px; }
+.as .tpls-l { display: flex; gap: 10px; overflow-x: auto; margin: 0 -24px; padding: 2px 24px 4px; scrollbar-width: thin; }
+.as .tpls-l button { flex: none; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 16px 8px 12px; border-radius: 12px; background: var(--sf); text-align: left; border: 2px solid transparent; }
+.as .tpls-l button.on { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 16%, var(--sf)); }
+.as .tpls-l b, .as .tpls-l small { display: block; white-space: nowrap; }
+.as .tpls-l b { font-size: 15px; }
+.as .mini { width: 40px; height: 36px; flex: none; fill: #8a8f98; }
+.as .on .mini { fill: var(--ac); }
+.as .sg { display: flex; background: rgba(0, 0, 0, .32); border-radius: 10px; padding: 3px; }
+.as .sg button { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 0 4px; font-size: 14px; border-radius: 8px; color: var(--mu); white-space: nowrap; }
+.as .sg button.on { background: #4a4f5a; color: #fff; font-weight: 700; }
+.as .set { display: grid; gap: 8px; }
+.as .set h4 { margin: 0; font-size: 14px; font-weight: 600; color: var(--mu); }
+.as .set-r { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.as .set-r > span { flex: none; }
+.as .set-r > .sg, .as .set-r > input[type='range'] { flex: 1; min-width: 0; }
+.as .set-r output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+.as .more { border: 1px solid var(--sf2); border-radius: 12px; padding: 0 14px; }
+.as .more summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 600; list-style: none; }
+.as .more summary::-webkit-details-marker { display: none; }
+.as .more summary::after { content: '開く'; margin-left: auto; color: var(--ac); font-weight: 400; font-size: 14px; }
+.as .more[open] summary::after { content: '閉じる'; }
+.as .more > small { display: block; padding: 4px 0 14px; }
+.as .ar { display: flex; align-items: center; gap: 16px; }
+.as .ar .sg { flex: 1; max-width: 480px; }
+.as .mid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(280px, 1fr); gap: 24px; align-items: start; }
+.as .mid .units { grid-template-columns: minmax(0, 1fr); }
+.as .pk { display: grid; gap: 14px; }
+.as .ph.clear canvas, .as .files.clear canvas { background: repeating-conic-gradient(#3a3d44 0 25%, #2b2d33 0 50%) 0 0 / 20px 20px; }
+.as .sets > small { flex-basis: 100%; }
+@media (max-width: 1000px) { .as .mid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 800px) { .as .tpls { padding: 10px 16px; } .as .tpls-l { margin: 0 -16px; padding: 2px 16px 4px; } }
+.as .wd label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mu); white-space: nowrap; }
+.as .wd input { flex: 1; width: 0; min-width: 0; font-size: 15px; padding: 8px 10px; border-radius: 8px; }
+.as .pull > .side .end { position: sticky; bottom: -24px; margin: auto -24px -24px; padding: 12px 24px 24px; background: var(--bg); z-index: 1; }
+@media (min-width: 801px) {
+  .as.v-as-photos { height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .as.v-as-photos > .two { flex: 1; min-height: 0; }
+  .as.v-as-photos > .two > .main { overflow: auto; min-height: 0; }
+  .as.v-as-photos > .two > .side { position: static; height: auto; min-height: 0; }
+}
+.as .unit-h > span:first-child { flex: 1; min-width: 0; }
+.as .more summary { border: 0; background: none; padding: 0; margin: 0; }
+.as .more summary::before { content: none; }

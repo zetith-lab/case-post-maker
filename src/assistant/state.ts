@@ -2,8 +2,8 @@
  * ② アシスタントの状態：読み込んだ撮影回・選んだ型・作品・取り消しの履歴・続きの記録・型の保存先。
  * 画面（types.ts・photos.ts など）はここの S を読み、変えたら commit() で 1 手にする。
  */
-import type { Angle, Shot } from '../classify';
-import { docFromType, labelTextFor, type FillOptions } from '../doc/autofill';
+import { ANGLES, type Angle, type Shot } from '../classify';
+import { anglesFor, docFromType, labelTextFor, swapShot, type FillOptions } from '../doc/autofill';
 import { updateLayers } from '../doc/model';
 import { clearRenderCache } from '../doc/render';
 import { dropboxTypeAdapter, localTypeAdapter, TypeStore } from '../doc/typestore';
@@ -14,6 +14,7 @@ import { drop, inTurn } from '../prefetch';
 import type { Part } from '../render';
 import { postOpen } from './post-key';
 import { toast } from '../ui/motion';
+import { cellsFor, FREE_N, layOut, nameOf, recipeOf, type Recipe } from './recipe';
 import { fakeRound } from './sample-face';
 
 export type Mode = 'moriya' | 'assistant' | 'manual';
@@ -70,11 +71,12 @@ export const setHost = (h: Host) => (host = h);
 /* ---------- 前回の入口と院（この端末が覚える） ---------- */
 const EKEY = 'aligne-entry-v1';
 /** TOP の入口。save（ダウンロード）は写真を取り出すだけで、作品は作らない。post（守屋先生モード）は鍵を入れた端末だけに出る */
-export type Entry = Mode | 'save' | 'post';
-export const entry: { mode: Entry; clinicId: string; dropbox: boolean } = { mode: 'moriya', clinicId: '', dropbox: true };
+export type Entry = Exclude<Mode, 'moriya'> | 'save' | 'post';
+export const entry: { mode: Entry; clinicId: string; dropbox: boolean } = { mode: 'assistant', clinicId: '', dropbox: true };
 try {
   const e = JSON.parse(localStorage.getItem(EKEY) || '{}');
-  if (['moriya', 'assistant', 'manual', 'save'].includes(e.mode) || (e.mode === 'post' && postOpen())) entry.mode = e.mode;
+  if (e.mode === 'moriya') e.mode = 'assistant'; // 前の「シンプル」は、アシスタントと 1 つにまとめた
+  if (['assistant', 'manual', 'save'].includes(e.mode) || (e.mode === 'post' && postOpen())) entry.mode = e.mode;
   if (PF.clinics.some((c) => c.id === e.clinicId)) entry.clinicId = e.clinicId;
   if (e.dropbox === false) entry.dropbox = false;
 } catch {
@@ -93,7 +95,7 @@ export const clinicName = (id = entry.clinicId) => PF.clinics.find((c) => c.id =
 /** ② は選んでいる院、①・③ は「院・医師」で選んでいる院の Dropbox の場所を使う */
 export function useRoot() {
   const c = entry.mode === 'assistant' ? PF.clinics.find((x) => x.id === entry.clinicId) : undefined;
-  dbx.setRootOverride((c ?? PF.activeClinic()).root);
+  dbx.setRootOverride(c?.root || PF.activeClinic().root);
 }
 
 /* ---------- いまの作業 ---------- */
@@ -115,8 +117,10 @@ export interface Opts {
   afterLabel: string;
   /** 画面で打ち直した術後の表記。打ったとおりに入れる（院の言葉づかいに直さない） */
   word?: string;
+  /** 画面で打ち直した術前の表記 */
+  wordB?: string;
 }
-interface Snap { doc: Doc; off: string[]; o: Opts }
+interface Snap { doc: Doc; off: string[]; o: Opts; type: CaseType }
 
 export const S = {
   patient: null as dbx.Patient | null,
@@ -301,17 +305,141 @@ const lackOff = (d: Doc) => new Set(unitsOf(d).filter((u) => lacks(u).length).ma
 export function start(t: CaseType) {
   const old = S.doc ? allPhotos(S.doc) : [];
   S.type = t;
-  S.o = { after: S.o.after, afterLabel: S.o.afterLabel };
+  S.o = { after: S.o.after, afterLabel: S.o.afterLabel, word: S.o.word, wordB: S.o.wordB };
   S.sel = null;
   S.hist = [];
   S.hi = -1;
+  const [d, off] = build(t);
+  commit(keepHidden(d, old), off);
+  asMade = JSON.stringify(typeNow());
+}
+/** 開いたときのままか（テンプレから変えていないか） */
+let asMade = '';
+export const untouched = () => JSON.stringify(typeNow()) === asMade;
+/** 前後ペアは、テンプレの向きのほかに、写真がそろっている向きも並べる（チェックを付けた向きだけ書き出す） */
+function build(t: CaseType): [Doc, Set<string>] {
+  let use: Angle[] = [];
+  if (recipeOf(t).combo === 'pair' && !t.slots.some((s) => s.angleHint)) {
+    const now = shotsNow(S.o.after);
+    use = anglesFor(t, now, S.o);
+    const has = (l: Shot[], a: Angle) => l.some((s) => !s.skip && s.angle === a);
+    S.o.angles = [...use, ...ANGLES.filter((a) => !use.includes(a) && has(now.before, a) && has(now.after, a))];
+  }
   let d = make(t, S.o);
+  if (recipeOf(t).combo === 'free') {
+    // 自由：術後の枠には、術後の回を古い順に 1 枚ずつ。最後の枠が、いちばん新しい回になるように
+    const rs = afterRounds();
+    const to = allPhotos(d).filter((x) => x.role === 'after');
+    for (const [k, l] of to.entries()) {
+      const s = rs[Math.min(k + Math.max(0, rs.length - to.length), rs.length - 1)]?.r.shots.find((x) => !x.skip && x.angle === l.angleHint);
+      if (s && l.shotId !== s.id) d = updateLayers(d, l.id, { shotId: s.id });
+    }
+  }
+  if (recipeOf(t).combo !== 'pair') {
+    // 同じ写真が 2 つの枠に入ったら、同じ回・同じ向きの別の写真にする（なければそのまま）
+    const used = new Set<string>();
+    for (const l of allPhotos(d)) {
+      if (!l.shotId) continue;
+      const same = l.part ? null : used.has(l.shotId) && S.rounds.find((r) => r.shots.some((x) => x.id === l.shotId));
+      const s = same && same.shots.find((x) => !x.skip && x.angle === l.angleHint && !used.has(x.id));
+      if (s) d = updateLayers(d, l.id, { shotId: s.id });
+      used.add(s ? s.id : l.shotId);
+    }
+  }
+  for (const l of allPhotos(d)) if (l.label) d = updateLayers(d, l.id, { label: { ...l.label, text: textOf(l) } });
+  const off = lackOff(d);
+  if (use.length) for (const u of unitsOf(d)) if (!use.includes(photosOf(u[0])[0].angleHint!)) off.add(u[0].id);
+  return [d, off];
+}
+/** 目元ぼかしのオンと手で直した位置を引き継ぐ */
+function keepHidden(d: Doc, old: PhotoLayer[]): Doc {
   const hide = old.some((l) => l.blurEyes);
   for (const l of allPhotos(d)) {
     const blurs = old.find((x) => x.blurs && x.blurs.shot === l.shotId)?.blurs;
     if (hide || blurs) d = updateLayers(d, l.id, { blurEyes: hide || l.blurEyes, ...(blurs && { blurs }) });
   }
-  commit(d, lackOff(d));
+  return d;
+}
+/** 画面で形を変えた型の id。院のテンプレには入らない */
+export const NOW = 'now';
+/** 今の作品の写真欄の役目（向き・寄りは、画面で変えたものにする） */
+const cellsNow = () => {
+  const t = S.type!, ls = allPhotos(S.doc!), pair = recipeOf(t).combo === 'pair';
+  return t.slots.map(({ x: _x, y: _y, w: _w, h: _h, ...c }, i) => ({ ...c, part: ls[i]?.part ?? null, ...(pair ? {} : { angleHint: ls[i]?.angleHint ?? c.angleHint }) }));
+};
+/** 書き出す向き（前後ペアのとき） */
+const usedAngles = () => {
+  const us = unitsOf(S.doc!), on = us.filter((u) => !S.off.has(u[0].id));
+  return [...new Set((on.length ? on : us).map((u) => photosOf(u[0])[0].angleHint ?? 'front'))];
+};
+/** 今の画面のとおりの型（テンプレに残す・次に開いたときの初めの形） */
+export function typeNow(): CaseType {
+  const t = S.type!, l = allPhotos(S.doc!);
+  const { text: _, ...label } = l.find((x) => x.label)?.label ?? { text: '' };
+  return {
+    // 枠に入れた写真に合わせて、術前・術後の並びも残す
+    ...layOut(t, cellsNow().map((c, i) => (recipeOf(t).combo === 'pair' ? c : { ...c, role: l[i].role })), recipeOf(t)), id: NOW, builtin: false, hidden: undefined, note: undefined,
+    angles: recipeOf(t).combo === 'pair' ? usedAngles() : t.angles,
+    label: 'style' in label ? (label as CaseType['label']) : null,
+    blurEyes: l.every((x) => x.blurEyes), blackBg: l[0].blackBg, clear: !!l[0].clear,
+  };
+}
+/** 組み合わせ・並べ方・すき間・大きさを変える。組み合わせが同じなら、選んだ写真と調整はそのまま */
+export function relay(p: Partial<Recipe>) {
+  const now = recipeOf(S.type!), old = allPhotos(S.doc!);
+  const r = { ...now, ...p };
+  r.n = r.combo === 'free' ? (FREE_N.includes(r.n) ? r.n : 3) : r.combo === 'two' ? 4 : 2;
+  // 小さい写真欄に 1 枚ずつ入れる型を 1 枚にまとめるときは、荒くならない大きさにする
+  if (now.lay === 'split' && r.lay !== 'split' && r.w < 1080 && !p.w) [r.w, r.h] = [1080, Math.round((r.h * 1080) / r.w)];
+  const same = r.combo === now.combo && r.n === now.n;
+  const at = old.findIndex((l) => l.id === S.sel);
+  const base = typeNow();
+  if (same) {
+    const oldOff = unitsOf(S.doc!).flatMap((u, i) => (S.off.has(u[0].id) ? [i] : []));
+    S.type = { ...layOut(base, cellsNow(), r), label: base.label };
+    S.type.name = nameOf(S.type);
+    let d = make(S.type, S.o);
+    for (const [i, l] of allPhotos(d).entries()) {
+      const { id: _i, x: _x, y: _y, w: _w, h: _h, pairId: _p, ...keep } = old[i];
+      d = updateLayers(d, l.id, keep);
+    }
+    S.sel = at >= 0 ? allPhotos(d)[at].id : null;
+    // 1 枚ずつの「術前2」などは、まとめると組の数が変わる
+    const us = unitsOf(d);
+    return commit(d, us.length === unitsOf(S.doc!).length ? oldOff.map((i) => us[i][0].id) : lackOff(d));
+  }
+  const a0 = old[at]?.angleHint ?? usedAngles()[0];
+  const pool = r.combo === 'before2' ? befores() : S.rounds[S.o.after]?.shots ?? [];
+  const a1 = usedAngles().find((a) => a !== a0) ?? (['profileL', 'profileR', 'obliqueL', 'obliqueR', 'front', 'aori'] as Angle[]).find((a) => a !== a0 && pool.some((s) => !s.skip && s.angle === a)) ?? a0;
+  S.type = layOut({ ...base, angles: [a0] }, cellsFor(r.combo, r.n, a0, a1, (old[at] ?? old[0]).part), r);
+  S.type.name = nameOf(S.type);
+  S.o = { ...S.o, angles: undefined, part: undefined };
+  const [d, off] = build(S.type);
+  S.sel = r.combo === 'pair' ? null : allPhotos(d)[0].id;
+  commit(keepHidden(d, old), off);
+}
+/** 枠に写真を入れる。どの枠にも、術前・術後のどちらも入る（役目と時期ラベルは写真に合わせる） */
+export function assign(id: string, shotId: string) {
+  const l = allPhotos(S.doc!).find((x) => x.id === id)!;
+  if (l.shotId === shotId) return;
+  const round = S.rounds.find((r) => r.shots.some((s) => s.id === shotId));
+  let d = swapShot(S.doc!, id, shotId);
+  const role = round ? (round.isBefore ? 'before' : 'after') : l.role;
+  const next = { ...l, shotId, role };
+  const pair = recipeOf(S.type!).combo === 'pair';
+  d = updateLayers(d, id, { role, ...(pair ? {} : { angleHint: shotOf(shotId)?.angle ?? l.angleHint }), label: l.label && { ...l.label, text: textOf(next) } });
+  const off = new Set(S.off);
+  const u = unitsOf(d).find((x) => x.some((p) => photosOf(p).some((y) => y.id === id)))!;
+  // 足りなかった写真が入ったら、書き出す組に戻す
+  if (!l.shotId && !lacks(u).length) off.delete(u[0].id);
+  commit(d, off);
+}
+/** 写真に入れる時期ラベル。入っている写真の回に合わせる */
+export function textOf(l: Pick<PhotoLayer, 'role' | 'shotId'>): string {
+  const i = S.rounds.findIndex((r) => r.shots.some((s) => s.id === l.shotId));
+  const r = S.rounds[i];
+  if (!r || r.isBefore || i === S.o.after) return textFor(r ? (r.isBefore ? 'before' : 'after') : l.role);
+  return labelTextFor('after', { clinicId: entry.clinicId, afterLabel: r.label });
 }
 
 /**
@@ -327,10 +455,12 @@ export function rebuild(p: Partial<Opts>) {
   const first = (r: PhotoLayer['role']) => old.find((l) => l.role === r) ?? old[0];
   const now = allPhotos(d);
   for (const [i, l] of now.entries()) {
-    const f = first(l.role), same = keep && l.role === 'before' ? old[i] : undefined;
+    const f = old.length === now.length && old[i].role === l.role ? old[i] : first(l.role), same = keep && l.role === 'before' ? old[i] : undefined;
     d = updateLayers(d, l.id, {
+      part: f.part,
       blurEyes: f.blurEyes,
       blackBg: f.blackBg,
+      clear: f.clear,
       colorMatch: f.colorMatch,
       label: f.label && { ...f.label, text: textFor(l.role, o) },
       ...(same && same.angleHint === l.angleHint && same.shotId ? { shotId: same.shotId, adjust: same.adjust, blurs: same.blurs } : {}),
@@ -345,14 +475,14 @@ export function rebuild(p: Partial<Opts>) {
   commit(d, off);
 }
 export const textFor = (role: PhotoLayer['role'], o: Opts = S.o) =>
-  (role !== 'before' && o.word) || labelTextFor(role === 'before' ? 'before' : 'after', { clinicId: entry.clinicId, afterLabel: o.afterLabel });
+  (role === 'before' ? o.wordB : o.word) || labelTextFor(role === 'before' ? 'before' : 'after', { clinicId: entry.clinicId, afterLabel: o.afterLabel });
 
 /* ---------- 取り消し・やり直し ---------- */
 const MAX_HIST = 100;
 export function commit(doc: Doc, off: Iterable<string> = S.off) {
   S.doc = doc;
   S.off = new Set(off);
-  S.hist = [...S.hist.slice(0, S.hi + 1), { doc, off: [...S.off], o: { ...S.o } }].slice(-MAX_HIST);
+  S.hist = [...S.hist.slice(0, S.hi + 1), { doc, off: [...S.off], o: { ...S.o }, type: S.type! }].slice(-MAX_HIST);
   S.hi = S.hist.length - 1;
   changed();
 }
@@ -365,6 +495,7 @@ export function step(n: 1 | -1) {
   S.doc = s.doc;
   S.off = new Set(s.off);
   S.o = { ...s.o };
+  S.type = s.type;
   if (S.sel && !allPhotos(s.doc).some((l) => l.id === S.sel)) S.sel = null;
   changed();
   return true;

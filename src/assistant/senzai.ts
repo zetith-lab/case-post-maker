@@ -270,7 +270,7 @@ export function pickSenzai(use: (f: File) => Promise<void>) {
   if (!dbx.isLoggedIn()) return void (box.innerHTML = '<small>Dropbox にログインすると、宣材を選べます</small>');
   void load().then((items) => {
     if (!box.isConnected) return;
-    if (!items?.length) return void (box.innerHTML = '<small>宣材のフォルダがまだです。TOP の守屋先生の「宣材」で選んでください</small>');
+    if (!items?.length) return void (box.innerHTML = '<small>宣材のフォルダがまだです。TOP の AKI Studio の「宣材」で選んでください</small>');
     return grid(box, items, '', async (x, b) => {
       if (box.classList.contains('busy')) return;
       box.classList.add('busy');

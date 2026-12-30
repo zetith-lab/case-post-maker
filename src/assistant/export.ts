@@ -13,8 +13,8 @@ import { askSave, showFolder } from './save-choice';
 import { backToPatient, forgetMade } from './patient';
 import { openPhotos } from './photos';
 import { showTop } from './top';
-import { openTypes } from './types';
-import { allPhotos, clinicName, ctx, entry, host, lacks, photosOf, S, saveWork, setEntry, unitsOf } from './state';
+import { openTypes, rememberType } from './types';
+import { allPhotos, clinicName, ctx, entry, host, lacks, photosOf, S, saveWork, setEntry, typeNow, unitsOf, untouched } from './state';
 
 interface Out {
   doc: Doc;
@@ -48,7 +48,7 @@ export function pagesOut(): { p: Page; name: string }[] {
       u.map((p) => {
         const ls = photosOf(p);
         const angle = [...new Set(ls.map((l) => ANGLE_LABEL[l.angleHint ?? 'front'].replace(/[（）]/g, '')))].join('・');
-        return { p, name: safeName(`${String(++n).padStart(2, '0')}_${angle}${ls.length === 1 && u.length > 1 ? (ls[0].role === 'before' ? '_BEFORE' : '_AFTER') : ''}`) };
+        return { p, name: safeName(`${String(++n).padStart(2, '0')}_${angle}${ls.length === 1 ? (ls[0].role === 'before' ? '_BEFORE' : `_AFTER${u.length > 2 ? u.indexOf(p) : ''}`) : ''}`) };
       }),
     );
 }
@@ -57,6 +57,8 @@ const roundNow = () => S.rounds[S.o.after]?.name ?? S.rounds.find((r) => r.shots
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const canSave = () => !!S.patient && S.sessions.length > 0 && dbx.isLoggedIn();
 
+/** 透明な所があれば PNG、なければ JPEG */
+const png = (d: Doc) => d.pages.some((p) => !p.bg);
 export function openExport() {
   draw();
   if (!MS.master()) void MS.loadMaster().then(() => shown() && !busy && draw());
@@ -140,7 +142,7 @@ function draw() {
       return canSave() ? `<button class="sub" data-savemore>${icon('folder', 18)}Dropbox にも保存</button>` : '';
     }
     if (!canSave()) return '<small>Dropbox にログインすると、作成済みにも保存できます</small>';
-    return `<small>書き出すときに、Dropbox にも保存するか聞きます（保存先：${esc(showFolder(dbx.createdFolder(S.patient, { rounds: [roundNow()], what: t.name, date: new Date() })))}）</small>`;
+    return `<small>書き出すときに、Dropbox にも保存するか聞きます（保存先：${esc(showFolder(dbx.createdFolder(S.patient, { rounds: [roundNow()], what: S.type!.name, date: new Date() })))}）</small>`;
   };
   const main = busy
     ? `<span class="ok" data-busy><span data-ring></span><span data-msg>${busy.text}</span></span><button class="sub" data-stop>やめる</button>`
@@ -151,9 +153,9 @@ function draw() {
         ? `<span class="ok">${tick}<b>${num(r.files.length)} 枚を${r.shared ? '共有シートに渡しました' : 'ダウンロードしました'}</b></span><button class="sub" data-again>${icon('share', 18)}もう一度${r.shared ? '共有シートを開く' : 'ダウンロード'}</button>`
         : `<button class="go" data-again>${icon('share', 18)}共有シートを開く</button><small>画像はできています。「画像を保存」で写真に入ります</small>`
       : `<button class="go" data-run ${fs.length ? '' : 'disabled'}>${icon('share', 18)}${fs.length} 枚を書き出す</button>`;
-  const root = view('as-export', () => `${bar('export', 'photos')}<div class="two"><main class="main"><div class="hd"><h1>${esc(t.name)} ${num(fs.length)} 枚</h1><small>JPEG・${num(`${t.w}×${t.h}`)}${clinicName() ? `・${esc(clinicName())}` : ''}</small></div>
-      <div class="files ${fs.length < 3 ? 'big' : ''}">${fs.map(({ p, name }) => `<div>${pic(S.doc!, p, 400)}<small class="num">${esc(name)}.jpg</small></div>`).join('')}</div>
-      ${r && !busy ? `<div class="hr"></div><div class="ch"><button data-go="types">${icon('grid', 18)}同じ写真でほかの型も作る</button><button data-manual>${icon('layers', 18)}カスタムで続きを編集</button><button data-go="top">TOP へ</button></div>` : ''}</main>
+  const root = view('as-export', () => `${bar('export', 'photos')}<div class="two"><main class="main"><div class="hd"><h1>${esc(S.type!.name)} ${num(fs.length)} 枚</h1><small>${png(S.doc!) ? 'PNG（透明）' : 'JPEG'}・${num(`${t.w}×${t.h}`)}${clinicName() ? `・${esc(clinicName())}` : ''}</small></div>
+      <div class="files ${png(S.doc!) ? 'clear' : ''} ${fs.length < 3 ? 'big' : ''}">${fs.map(({ p, name }) => `<div>${pic(S.doc!, p, 400)}<small class="num">${esc(name)}.${png(S.doc!) ? 'png' : 'jpg'}</small></div>`).join('')}</div>
+      ${r && !busy ? `<div class="hr"></div><div class="ch"><button data-go="types">${icon('grid', 18)}ほかのテンプレも作る</button><button data-manual>${icon('layers', 18)}カスタムで続きを編集</button><button data-go="top">TOP へ</button></div>` : ''}</main>
     <aside class="side"><div class="sent">${main}${save()}</div>
       <div><h3 style="padding-bottom:8px">Canva に貼る文字</h3>${copyHtml()}</div></aside></div>`);
   const at = root.querySelector('[data-ring]');
@@ -191,6 +193,9 @@ function draw() {
 }
 let setBusy: (text: string, p: number) => void = () => {};
 
+/** 次に始めるときの形。テンプレのままなら、そのテンプレ */
+const typeOut = () => (S.type!.id !== 'now' && untouched() ? S.type! : typeNow());
+
 /* ---------- 書き出す ---------- */
 async function run() {
   if (busy) return;
@@ -210,7 +215,7 @@ async function run() {
         setBusy(`元の写真を読み込み中　${n} / ${all} 枚`, (n / Math.max(1, all)) * 0.6);
       },
       () =>
-        exportDoc(part, ctx, 'image/jpeg', {
+        exportDoc(part, ctx, png(part) ? 'image/png' : 'image/jpeg', {
           signal: stop.signal,
           names: (_, i) => fs[i].name,
           onPage: (n, all) => setBusy(`画像を作成中　${n} / ${all} 枚`, 0.6 + (n / all) * 0.4),
@@ -232,6 +237,7 @@ async function run() {
   const r: Out = { doc, off, files, given: false, giving: false, shared: canShare(files), date: new Date(), saving: false, saved: 0, folder: '', error: '', relogin: false };
   out = r;
   if (S.patient) host.pushRecent(S.patient, { lastA: what });
+  rememberType(typeOut());
   const save = wantSave ? save1(r) : null;
   await give(r);
   await save;

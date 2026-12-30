@@ -22,7 +22,7 @@ export function openManage(back: 'top' | 'types') {
   loadTypes()
     .catch((e) => {
       console.error(e);
-      toast('自分で作った型を読み込めませんでした。初めからの型だけを出しています', { error: true, ms: 5000 });
+      toast('自分で作ったテンプレを読み込めませんでした。初めからのテンプレだけを出しています', { error: true, ms: 5000 });
     })
     .finally(() => {
       ready = true;
@@ -41,8 +41,8 @@ function draw() {
       <span class="ch">${t.builtin ? `<button data-copy="${t.id}">写しを作る</button>` : `<button data-edit="${t.id}">直す</button><button data-del="${t.id}">消す</button>`}<button data-hide="${t.id}">${t.hidden ? '出す' : '隠す'}</button>
         <button data-up="${t.id}" aria-label="${esc(t.name)}を上へ" ${i <= 0 ? 'disabled' : ''}>${icon('up', 18)}</button><button data-down="${t.id}" aria-label="${esc(t.name)}を下へ" ${i < 0 || i === shown.length - 1 ? 'disabled' : ''}>${icon('down', 18)}</button></span></div>`;
   };
-  const root = view('as-manage', () => `${plainBar(`${clinicName(id)}の型`, 'back', { right: `<button class="ln" data-new style="padding-right:8px">${icon('plus', 18)}型を作る</button>` })}
-    <main class="main" style="max-width:960px;width:100%;margin:0 auto;gap:8px"><small>上の 3 つが、型を選ぶ画面で大きく出ます。初めから入っている型は消せません（隠せます）。並びは院ごと、隠すのは全院に効きます</small>
+  const root = view('as-manage', () => `${plainBar(`${clinicName(id)}のテンプレ`, 'back', { right: `<button class="ln" data-new style="padding-right:8px">${icon('plus', 18)}テンプレを作る</button>` })}
+    <main class="main" style="max-width:960px;width:100%;margin:0 auto;gap:8px"><small>上から順に、写真の画面に並びます。初めから入っているテンプレは消せません（隠せます）。並びは院ごと、隠すのは全院に効きます</small>
     <div>${ready ? list.map(row).join('') : skeleton(6, 80)}</div>${ready && store.file.order[id] ? '<div><button class="ln s" data-reset>初めの並びに戻す</button></div>' : ''}</main>`);
   on(root, '[data-go="back"]', () => (from === 'top' ? showTop() : openTypes()));
   on(root, '[data-new]', () => openEditType({ back: reopen }));
@@ -58,7 +58,7 @@ function draw() {
   on(root, '[data-del]', (b) => {
     const t = store.find(b.dataset.del!)!;
     const others = t.clinics.length ? t.clinics.filter((c) => c !== id) : PF.clinics.map((c) => c.id).filter((c) => c !== id);
-    if (!confirm(`「${t.name}」を消しますか？元に戻せません。${others.length ? `\n${others.map((c) => clinicName(c) || c).join('・')}でも使えなくなります。` : ''}\nこの型で作った画像は残ります。`)) return;
+    if (!confirm(`「${t.name}」を消しますか？元に戻せません。${others.length ? `\n${others.map((c) => clinicName(c) || c).join('・')}でも使えなくなります。` : ''}\nこのテンプレで作った画像は残ります。`)) return;
     void save(() => store.remove(t.id), `「${t.name}」を消しました`);
   });
   const move = (t: string, n: number, focus: string) => {

@@ -1,4 +1,4 @@
-/** 型を作る・直す。右の絵は、いまの設定で実際に作ったもの */
+/** テンプレを作る・直す。右の絵は、いまの設定で実際に作ったもの */
 import { ANGLES, ANGLE_LABEL, type Angle } from '../classify';
 import { BUILTIN_PART, BUILTIN_PICK_ONE, SLOT_LAYOUT_LABEL, slotsFor, type SlotLayout } from '../doc/catalog';
 import type { NewCaseType } from '../doc/typestore';
@@ -115,7 +115,7 @@ function draw() {
   const only = F.clinics.length === 1 && F.clinics[0] === clinic();
   const outs: [string, string, boolean][] = [['one', `${esc(clinicName(clinic()))}だけ`, only], ['all', '全院', !F.clinics.length]];
   if (!only && F.clinics.length) outs.unshift(['keep', F.clinics.map((c) => esc(clinicName(c) || c)).join('・'), true]);
-  const root = view('as-edittype', () => `${plainBar(F.id ? '型を直す' : '型を作る', 'back', { x: true })}<div class="two"><main class="main" style="padding-top:8px"><div class="form2">
+  const root = view('as-edittype', () => `${plainBar(F.id ? 'テンプレを直す' : 'テンプレを作る', 'back', { x: true })}<div class="two"><main class="main" style="padding-top:8px"><div class="form2">
       <label class="fl"><span>名前</span><input type="text" data-name value="${esc(F.name)}" placeholder="例：新宿院 9 月のキャンペーン"></label>
       <div class="fl"><span>使う所</span>${ch('use', USES.map((u) => [u, u, F.use === u]))}</div>
       <div class="fl"><span>写真の組み方</span>${ch('layout', layouts)}</div>
@@ -126,7 +126,7 @@ function draw() {
       <div class="fl"><span>寄る部位</span>${ch('part', [['', '顔全体', !F.part], ...(Object.keys(PART_LABEL) as Part[]).map((p): [string, string, boolean] => [p, PART_LABEL[p], F.part === p])])}</div>
       <div class="fl"><span>目元ぼかし</span><div class="ch" style="min-height:44px">${switchHtml('fb', F.blur, '目元ぼかし')}<small>初めからかけておく</small></div></div>
       <div class="fl"><span>出す院</span>${ch('clinics', outs)}</div></div></main>
-    <aside class="side"><h3>この型の絵</h3><div>${typePic(t, 208, 108, placeFor(F.use, F.w, F.h, split), true)}</div>
+    <aside class="side"><h3>このテンプレの絵</h3><div>${typePic(t, 208, 108, placeFor(F.use, F.w, F.h, split), true)}</div>
       <div><div class="opt"><span>書き出す大きさ</span>${num(`${w}×${h}`)}</div><div class="opt"><span>枚数</span><span>${num(pages)} 枚</span></div></div>
       ${k > 1 ? '<small>写真欄が小さいので、縦横比はそのままで大きく書き出します</small>' : ''}
       <div class="end"><small>${typesIn()}</small><button class="go" data-savetype>${F.id ? '直した内容を保存' : '型を保存'}</button></div></aside></div>`);

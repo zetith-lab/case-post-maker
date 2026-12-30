@@ -132,14 +132,15 @@ export function docFromType(type: CaseType, shots: ShotSet, o: FillOptions = {})
         part,
         blurEyes: type.blurEyes,
         blackBg: type.blackBg,
+        ...(type.clear ? { clear: true } : {}),
         ...(o.colorMatch !== undefined ? { colorMatch: Math.min(1, Math.max(0, o.colorMatch)) } : {}),
         label: labelFor(type, side, o),
       });
     });
     let pages: Page[];
-    if (type.arrangement === 'split') pages = layers.map((l) => ({ ...newPage(l.w, l.h, '#000000'), layers: [l] }));
+    if (type.arrangement === 'split') pages = layers.map((l) => ({ ...newPage(l.w, l.h, type.clear ? null : '#000000'), layers: [l] }));
     else {
-      const page = newPage(type.w, type.h, '#000000');
+      const page = newPage(type.w, type.h, type.clear ? null : type.gap ? type.gap.color : '#000000');
       page.layers = [...layers, ...(o.chevron ? chevrons(layers, type) : [])];
       pages = [page];
     }

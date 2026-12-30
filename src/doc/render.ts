@@ -185,9 +185,10 @@ function photoCell(p: Placed, layer: PhotoLayer, k: number, final: boolean): HTM
   const a = p.side.shot.a;
   const tone = hasTone(p.tone) ? p.tone : null;
   const black = a.maskW ? Math.min(100, Math.max(0, layer.blackBg)) : 0;
+  const clear = !!layer.clear && a.maskW > 0;
   const strength = layer.blurStrength ?? BLUR_STRENGTH;
   const key = JSON.stringify([
-    idOf(p.side.shot.full ?? p.side.shot.photo), idOf(a), p.M, cw, ch, p.xfer, black, layer.blurEyes && [p.side.blurs, strength], tone,
+    idOf(p.side.shot.full ?? p.side.shot.photo), idOf(a), p.M, cw, ch, p.xfer, black, clear, layer.blurEyes && [p.side.blurs, strength], tone,
   ]);
   const hit = cells.get(key);
   if (hit) {
@@ -199,7 +200,8 @@ function photoCell(p: Placed, layer: PhotoLayer, k: number, final: boolean): HTM
     blurOn: layer.blurEyes,
     blurStrength: strength,
     blurSize: 1,
-    blackBg: black > 0,
+    blackBg: black > 0 && !clear,
+    transparent: clear,
     blackLevel: black / 100,
     colorMatch: layer.colorMatch,
     labels: false,
