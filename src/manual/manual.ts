@@ -12,7 +12,7 @@ import { missingSources } from '../doc/export';
 import { noteLayers } from '../doc/note';
 import { clearRenderCache, newLayer, newPage, renderPage } from './deps';
 import { pop as popIn, sendButton, shake, toast } from '../ui/motion';
-import { openArrange } from './arrange';
+import { openArrange, relabel } from './arrange';
 import { ask, esc, h, ic, sheet } from './dom';
 import { addedIn, addImage, forgetImages, keepImage, manualCtx, tempIn, useImages, onImageReady, prepareImages } from './images';
 import { makeLayers } from './layers';
@@ -24,7 +24,7 @@ import { fillPicker, newMemo } from './picker';
 import { makeStage } from './stage';
 import { Ed } from './state';
 import type { ShotChoice } from './state';
-import { GROUPS } from './presets';
+import { fillPage, GROUPS } from './presets';
 import type { Facts } from './presets';
 import { photoLabel, startDoc } from './start';
 import type { ManualStart } from './start';
@@ -250,6 +250,10 @@ export function openManual(opts: ManualOptions): void {
       },
     });
 
+  const roundOf = (id: string | null) => ed.shots.find((s) => s.id === id)?.round;
+  /** 入れた写真の期間に、時期ラベルを合わせる */
+  const relabeled = (l: PhotoLayer, was: string | null): PhotoLayer =>
+    l.label ? { ...l, label: { ...l.label, text: relabel(l.label.text, roundOf(was), roundOf(l.shotId)) } } : l;
   const memo = newMemo();
   /**
    * 写真を順番に選ぶ（ペアなら術前 → 術後）。
@@ -283,7 +287,7 @@ export function openManual(opts: ManualOptions): void {
         if (!s.el.isConnected) return;
         s.remove();
         // 別の写真になるので、手で動かした分は外す
-        ed.edit((p) => mapLayers(p, new Set([l.id]), (x) => ({ ...(x as PhotoLayer), shotId: q.id, adjust: { zoom: 1, dx: 0, dy: 0, rot: 0 } })), whole);
+        ed.edit((p) => mapLayers(p, new Set([l.id]), (x) => relabeled({ ...(x as PhotoLayer), shotId: q.id, adjust: { zoom: 1, dx: 0, dy: 0, rot: 0 } }, (x as PhotoLayer).shotId)), whole);
         if (more) pickShots(ids, whole, i + 1);
         else end();
       },
@@ -419,7 +423,8 @@ export function openManual(opts: ManualOptions): void {
     }));
     const from = { shots: opts.noFill ? [] : ed.shots, facts: opts.facts };
     const box = s.el.querySelector<HTMLElement>('.mn-gal')!;
-    const use = (name: string, pages: Page[]) => {
+    const use = (name: string, made: Page[], own: boolean) => {
+      const pages = own ? made.map((p) => fillPage(p, from)) : made;
       s.remove();
       ed.sel = new Set();
       ed.crop = null;
@@ -427,7 +432,10 @@ export function openManual(opts: ManualOptions): void {
         ed.pi = ed.doc.pages.length;
         return ed.setDoc({ ...ed.doc, pages: [...ed.doc.pages, ...pages] });
       }
-      const next = carryShots(ed.doc.pages, pages);
+      // 初めからある形は、患者の写真を期間と向きで入れてある。空いた枠に、別の期間・向きの写真は入れない
+      const next = !own && from.shots.length ? pages : carryShots(ed.doc.pages, pages).map((p, i) => ({
+        ...p, layers: p.layers.map((l, j) => (l.kind === 'photo' && l.shotId && !(pages[i].layers[j] as PhotoLayer).shotId ? relabeled(l, null) : l)),
+      }));
       ed.pi = 0;
       ed.setDoc({ ...ed.doc, pages: next });
       stage.fit();
@@ -435,10 +443,12 @@ export function openManual(opts: ManualOptions): void {
     };
     /** 絵は、画面を止めないように 1 枚ずつ描く */
     let line = Promise.resolve();
+    let gen = 0;
     const paint = (slot: Element, pages: Page[]) => {
+      const g = gen;
       line = line.then(async () => {
         await new Promise((r) => setTimeout(r));
-        if (!s.el.isConnected) return;
+        if (!s.el.isConnected || g !== gen) return;
         await prepareImages({ ...ed.doc, pages }).catch((e) => console.error(e));
         const c = pages.map((p) => renderPage(p, ctx, { scale: 340 / Math.max(p.w, p.h), pages }));
         slot.classList.remove('m-skel');
@@ -448,12 +458,13 @@ export function openManual(opts: ManualOptions): void {
     const card = (name: string, note: string, pages: () => Page[], wide = false, del?: () => void) => {
       const r = h(`<div class="mn-gc ${wide ? 'set' : ''}"><button data-go><span class="mn-gp m-skel"></span><b>${esc(name)}</b><small>${esc(note)}</small></button>${del ? `<button class="mn-ib sm" data-x aria-label="「${esc(name)}」を削除">${ic('trash', 18)}</button>` : ''}</div>`);
       const P = pages();
-      (r.querySelector('[data-go]') as HTMLElement).onclick = () => use(name, P.map(copyPage));
+      (r.querySelector('[data-go]') as HTMLElement).onclick = () => use(name, P.map(copyPage), !!del);
       if (del) (r.querySelector('[data-x]') as HTMLElement).onclick = del;
-      paint(r.querySelector('.mn-gp')!, P);
+      paint(r.querySelector('.mn-gp')!, del ? P.slice(0, 1) : P);
       return r;
     };
     const list = () => {
+      gen++;
       box.replaceChildren();
       const row = (title: string, cards: HTMLElement[]) => {
         const g = h('<div class="mn-gr"></div>');

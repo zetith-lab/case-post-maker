@@ -33,6 +33,15 @@ export const isBeforeRound = (r?: string) => !!r && /^(術前|before$)/i.test(r)
 /** 期間の見出し → 写真の上の表記（ほかの枠の BEFORE / AFTER とそろえる） */
 export const roundText = (r: string) => (isBeforeRound(r) ? 'BEFORE' : r === '術直後' ? 'JUST AFTER' : r.replace(/^術後\s*/, 'AFTER ').trim());
 
+/** 写真を入れ替えたときの、時期ラベルの文字。期間が変わったときだけ直し、自分で書いた文字はそのまま */
+export function relabel(text: string, old: string | undefined, now: string | undefined): string {
+  if (!now || old === now) return text;
+  const before = isBeforeRound(now);
+  if (/^(BEFORE|術前)$/.test(text)) return before ? text : text === '術前' ? '術後' : roundText(now);
+  if (/^(AFTER|術後)$/.test(text)) return !before ? text : text === '術後' ? '術前' : 'BEFORE';
+  return (old && text === roundText(old)) || /^(JUST AFTER|AFTER \d+(\.\d+)?\s?[DWMY])$/.test(text) ? roundText(now) : text;
+}
+
 /** 出てきた順（＝撮影した順）の期間 */
 export const roundsOf = (shots: ShotChoice[]) => [...new Set(shots.flatMap((s) => (s.round ? [s.round] : [])))];
 /** 向き。正面 → 斜め → 横 → あおり の順 */

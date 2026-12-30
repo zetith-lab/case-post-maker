@@ -16,7 +16,7 @@ import { photoLabel } from './start';
 import type { ShotChoice } from './state';
 
 /** 患者の術式から分かること（術式マスタ） */
-export interface Facts { names: string[]; prices: string[]; risk: string }
+export interface Facts { names: string[]; all: string; prices: string[]; risk: string }
 interface From { shots: ShotChoice[]; facts?: Facts }
 export interface Preset { id: string; name: string; note: string; make(f: From): Page }
 
@@ -65,15 +65,19 @@ const pair = (f: From, o: Pair): PhotoLayer[] => {
     return newLayer('photo', { x: o.x + i * (w + gap), y: o.y, w, h: o.h, role, pairId, shotId: find(f, r, angle)?.id ?? null, ...(!o.empty && { angleHint: angle }), label: o.label === false ? null : label });
   });
 };
-const procs = (f: From) => f.facts?.names.slice(0, 3).join('・') || '施術名を入力';
-const MONEY = '000,000円（税込）';
+const PROC = '施術名を入力', RISK = 'リスク・副作用を入力';
+const procs = (f: From) => f.facts?.names.slice(0, 3).join('・') || PROC;
+const auto = (blank: string, key: 'procs' | 'other' = 'other') => ({ auto: { key, blank } });
+/** 自分で作った形を開くとき、施術名の欄に今の患者の施術名を入れる */
+export const fillPage = (p: Page, f: From): Page => ({ ...p, layers: p.layers.map((l) => (l.kind === 'text' && l.auto?.key === 'procs' ? fit(tight({ ...l, text: procs(f) }), Math.max(l.h, l.size * 1.4)) : l)) });
+const MONEY = '000,000円（税込）', PRICE = '施術名　000,000円';
 
 /* ---------- 8 種類 ---------- */
 const cover: Preset = {
   id: 'cover', name: '表紙', note: '施術名・見出し・前後の写真',
   make: (f) => page(BLACK, [
     ...pair(f, { x: 0, y: 410, w: 1080, h: 940 }),
-    fit(text(procs(f), 72, 70, 936, 42, { color: GOLD, letterSpacing: 3 }), 60),
+    fit(text(procs(f), 72, 70, 936, 42, { color: GOLD, letterSpacing: 3, ...auto(PROC, 'procs') }), 60),
     text('ここに見出しを\n入れます', 72, 142, 936, 96, { color: WHITE, font: MIN, lineHeight: 1.24 }),
   ]),
 };
@@ -81,18 +85,17 @@ const compare: Preset = {
   id: 'compare', name: '比較', note: '前後の写真を大きく',
   make: (f) => page(WHITE, [
     ...pair(f, { x: 0, y: 0, w: 1080, h: 1164, want: FRONT }),
-    fit(text(procs(f), 56, 1220, 600, 54, { font: MIN }), 76),
+    fit(text(procs(f), 56, 1220, 600, 54, { font: MIN, ...auto(PROC, 'procs') }), 76),
     logo(700, 1230, 324, BLACK),
   ]),
 };
 const explain: Preset = {
   id: 'explain', name: '説明つき', note: '写真に説明と線を添える',
   make: (f) => {
-    const { a } = ends(f);
     const P = pair(f, { x: 0, y: 144, w: 1080, h: 1040 });
     const n = (s: string, x: number) => noteLayers({ w: 1080, h: 1350 }, s, x, 230, 1.35, GOLD);
     return page(WHITE, [logo(350, 42, 380, BLACK), ...P, ...n('術前の説明を入力', 36), ...n('術後の説明を入力', 582),
-      fit(text([procs(f), a].filter(Boolean).join('　'), 60, 1238, 960, 40, { align: 'center' }), 60)]);
+      fit(text(procs(f), 60, 1238, 960, 40, { align: 'center', ...auto(PROC, 'procs') }), 60)]);
   },
 };
 const course: Preset = {
@@ -100,43 +103,50 @@ const course: Preset = {
   make: (f) => {
     const R = roundsOf(f.shots);
     const b = R.find(isBeforeRound);
-    const cols: (string | undefined)[] = R.length > 1 ? [...(b ? [b] : []), ...R.filter((r) => r !== b).slice(b ? -2 : -3)] : [undefined, undefined, undefined];
+    const cols: (string | undefined)[] = R.length > 1 ? [...(b ? [b] : []), ...R.filter((r) => r !== b).slice(b ? -2 : -3)] : b ? [b, undefined, undefined] : [undefined, ...R, ...(R.length ? [] : [undefined, undefined])];
     const w = (1080 - 6 * (cols.length - 1)) / cols.length;
     const first = angleOf(f, cols, FRONT);
     const rows = [first, angleOf(f, cols, side(f).filter((x) => x !== first))];
     const photos = rows.flatMap((angle, j) => {
       const pairId = uid();
       return cols.map((r, i) => {
-        const word = r ? roundText(r) : i ? `AFTER ${i === 1 ? 1 : 3}M` : 'BEFORE';
+        const word = r ? roundText(r) : i ? 'AFTER' : 'BEFORE';
         return newLayer('photo', { x: i * (w + 6), y: 176 + j * 536, w, h: 530, role: r ? (isBeforeRound(r) ? 'before' : 'after') : i ? 'after' : 'before', pairId, angleHint: angle,
           shotId: find(f, r, angle)?.id ?? null, label: j ? null : { ...photoLabel(word)!, pos: 'tc', size: 3 } });
       });
     });
-    return page(BLACK, [...photos, text('術後の経過', 60, 44, 560, 68, { color: WHITE, font: MIN }), fit(text(procs(f), 560, 66, 460, 36, { color: GOLD, align: 'right' }), 56), logo(400, 1274, 280, WHITE)]);
+    return page(BLACK, [...photos, text('術後の経過', 60, 44, 480, 68, { color: WHITE, font: MIN }), fit(text(procs(f), 560, 66, 460, 36, { color: GOLD, align: 'right', ...auto(PROC, 'procs') }), 56), logo(400, 1274, 280, WHITE)]);
   },
 };
 const cost: Preset = {
   id: 'cost', name: '費用とリスク', note: '施術内容・費用・リスクの一覧',
   make: (f) => {
-    const rows: [string, string][] = [
-      ['施術内容', f.facts?.names.join('・') || '施術名を入力'],
-      ['費用（税込）', f.facts?.prices.join('\n') || `施術名　${MONEY.replace('（税込）', '')}`],
-      ['リスク', f.facts?.risk || 'リスク・副作用を入力'],
+    const rows: [string, string, string][] = [
+      ['施術内容', f.facts?.all || PROC, PROC],
+      ['費用（税込）', f.facts?.prices.join('\n') || PRICE, PRICE],
+      ['リスク', f.facts?.risk || RISK, RISK],
     ];
-    // 長いときは、写真の上までに収まる大きさにそろえて小さくする
-    let L: Layer[] = [];
-    for (let size = 36; size >= 18; size -= 2) {
+    const lay = (size: number): { L: Layer[]; end: number } => {
       let y = 176;
-      L = rows.flatMap(([k, v]) => {
-        const t = text(v, 332, y, 688, size, { weight: 500, lineHeight: 1.6 });
+      const L = rows.flatMap(([k, v, blank]): Layer[] => {
+        const t = text(v, 332, y, 688, size, { weight: 500, lineHeight: 1.6, ...auto(blank) });
         const head = text(k, 60, y, 262, size, { lineHeight: 1.6 });
         const line = box(60, y + t.h + 20, 960, 2, '#d9d9d9');
         y += t.h + 44;
         return [head, t, line];
       });
-      if (y < 690) break;
-    }
-    return page(WHITE, [box(0, 0, 1080, 128, BLACK), text('施術内容・費用・リスク', 60, 32, 960, 50, { color: WHITE, font: MIN }), ...L, ...pair(f, { x: 60, y: 694, w: 960, h: 524, size: 3 }), logo(400, 1262, 280, BLACK)]);
+      return { L, end: y };
+    };
+    const shrink = (limit: number, min: number) => {
+      let size = 36, r = lay(size);
+      while (r.end > limit && size > min) r = lay((size -= 2));
+      return r;
+    };
+    // 長いときは文字を小さくする。読みにくい大きさになるなら、写真をやめて 1 ページを文字に使う
+    const near = shrink(690, 22);
+    const photos = near.end <= 690;
+    const { L } = photos ? near : shrink(1236, 14);
+    return page(WHITE, [box(0, 0, 1080, 128, BLACK), text('施術内容・費用・リスク', 60, 32, 960, 50, { color: WHITE, font: MIN }), ...L, ...(photos ? pair(f, { x: 60, y: 694, w: 960, h: 524, size: 3 }) : []), logo(400, 1262, 280, BLACK)]);
   },
 };
 const cases: Preset = {
@@ -158,14 +168,14 @@ const campaign: Preset = {
     text('0月0日 〜 0月0日', 240, 466, 600, 40, { align: 'center', color: WHITE }),
     ...pair(f, { x: 160, y: 578, w: 760, h: 500, gap: 20, size: 2.8 }),
     text(MONEY, 60, 1116, 960, 76, { align: 'center', font: MIN }),
-    fit(text(`リスク：${f.facts?.risk || 'リスク・副作用を入力'}`, 90, 1236, 900, 26, { align: 'center', weight: 500 }), 80, 16),
+    fit(text(`リスク：${f.facts?.risk || RISK}`, 90, 1236, 900, 26, { align: 'center', weight: 500, ...auto(`リスク：${RISK}`) }), 80, 16),
   ]),
 };
 const story: Preset = {
   id: 'story', name: 'ストーリーズ・リール表紙', note: '縦長 9:16。上下のボタンで隠れる所は空ける',
   make: (f) => page(BLACK, [
     ...pair(f, { x: 0, y: 660, w: 1080, h: 860, size: 3.8 }),
-    fit(text(procs(f), 90, 272, 900, 44, { align: 'center', color: GOLD, letterSpacing: 3 }), 64),
+    fit(text(procs(f), 90, 272, 900, 44, { align: 'center', color: GOLD, letterSpacing: 3, ...auto(PROC, 'procs') }), 64),
     text('ここに見出しを\n入れます', 60, 360, 960, 100, { align: 'center', color: WHITE, font: MIN, lineHeight: 1.26 }),
     logo(350, 1592, 380, WHITE),
   ], 1920),

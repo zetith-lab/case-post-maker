@@ -76,10 +76,10 @@ export function info(p: Patient | null): Info {
 }
 
 /** カスタムのテンプレートに入れる施術名・費用・リスク。表にないものは空にして、見本の文字のままにする */
-export function facts(p: Patient): { names: string[]; prices: string[]; risk: string } {
+export function facts(p: Patient): { names: string[]; all: string; prices: string[]; risk: string } {
   const i = info(p);
   const known = MS.matchProcedures(p.procedures).length > 0;
-  return { names: i.short, prices: known ? i.prices.map((x) => x.replace(/^□ /, '')) : [], risk: i.risk === TODO.risk ? '' : i.risk };
+  return { names: i.short, all: i.names === TODO.proc ? '' : i.names, prices: known ? i.prices.map((x) => x.replace(/^□ /, '')) : [], risk: i.risk === TODO.risk ? '' : i.risk };
 }
 
 /*

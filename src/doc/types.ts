@@ -110,6 +110,8 @@ export interface PhotoLayer extends LayerBase {
 export interface TextLayer extends LayerBase {
   kind: 'text';
   text: string;
+  /** 患者の情報から自動で入れた文字。テンプレートに保存するときは blank（見本の文字）に戻す */
+  auto?: { key: 'procs' | 'other'; blank: string };
   font: string;
   /** px */
   size: number;

@@ -147,7 +147,7 @@ async function load(p: dbx.Patient, sel: dbx.Session[]) {
   else draw(p);
   if (!(await job)) return;
   // 術式・価格・リスクを入れるので、術式マスタも待つ（読めなくても先へ進む）
-  if (dest === 'post') await words.catch(() => null);
+  if (dest !== 'types') await words.catch(() => null);
   afterLoad();
 }
 function afterLoad() {
