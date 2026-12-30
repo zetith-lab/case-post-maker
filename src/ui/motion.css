@@ -2,8 +2,8 @@
 :root { --m-fast: 120ms; --m-mid: 200ms; --m-ease: cubic-bezier(.2,.8,.2,1); }
 
 /* 01 ボタンプレス */
-button, .m-press { transition: transform var(--m-fast) var(--m-ease), background-color var(--m-mid), opacity var(--m-mid); }
-button:active:not(:disabled), .m-press:active { transform: scale(.96); }
+button { transition: transform var(--m-fast) var(--m-ease), background-color var(--m-mid), opacity var(--m-mid); }
+button:active:not(:disabled) { transform: scale(.96); }
 
 /* 02 トグルスイッチ */
 .m-switch { position: relative; width: 44px; height: 26px; border-radius: 13px; background: var(--sf2); border: 0; padding: 0; flex: none; cursor: pointer; transition: background-color var(--m-mid); }
@@ -53,18 +53,10 @@ button:active:not(:disabled), .m-press:active { transform: scale(.96); }
 .m-invalid { outline: 2px solid var(--danger); outline-offset: 1px; }
 
 /* 13 通知バッジ */
-.m-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: color-mix(in srgb, var(--ac) 22%, transparent); color: var(--ac); }
 
 /* 14 プルトゥリフレッシュ */
-.m-pull { height: 0; display: flex; justify-content: center; align-items: flex-end; overflow: hidden; color: var(--mu); font-size: 13px; transition: height var(--m-mid); }
 
 /* 15 ボトムシート */
-.m-sheet-back { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.45); opacity: 0; transition: opacity var(--m-mid); }
-.m-sheet-back.on { opacity: 1; }
-.m-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 51; max-height: 80vh; overflow: auto; background: var(--sf); border-radius: 18px 18px 0 0;
-  padding: 10px 16px calc(env(safe-area-inset-bottom) + 16px); transform: translateY(100%); transition: transform var(--m-mid) var(--m-ease); }
-.m-sheet.on { transform: translateY(0); }
-.m-sheet::before { content: ''; display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--sf2); margin: 0 auto 10px; }
 
 /* 16 フローティングラベル（<label class="m-float"><input placeholder=" "><span>名前</span></label>） */
 .m-float { position: relative; display: block; }

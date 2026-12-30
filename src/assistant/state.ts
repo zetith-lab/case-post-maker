@@ -17,7 +17,7 @@ import { toast } from '../ui/motion';
 import { cellsFor, FREE_N, layOut, nameOf, recipeOf, type Recipe } from './recipe';
 import { fakeRound } from './sample-face';
 
-export type Mode = 'moriya' | 'assistant' | 'manual';
+export type Mode = 'assistant' | 'manual';
 export interface Round {
   name: string;
   /** 写真に入れる表記（BEFORE / AFTER 1M など） */
@@ -48,21 +48,12 @@ export interface Host {
   recent(): Recent[];
   pushRecent(p: dbx.Patient, o?: { last?: string; lastA?: string }): void;
   dateLabel(iso: string): string;
-  /** ① の途中の作業（なければ null）。絵は、写真がまだメモリにあるときだけ */
-  moriyaWork(path: string): { at: string; text: string; art: { label: string; canvas: HTMLCanvasElement; use: boolean }[] } | null;
-  stockCount(): number;
-  /** ① で開いている写真を手放す（② で患者を読み込む前。続きの記録は残る） */
+  /** 端末から入れた写真を手放す（患者を読み込む前） */
   release(): void;
   go: {
-    top(): void;
-    moriya(p: dbx.Patient, resume?: boolean): void;
     local(): void;
-    profiles(): void;
-    templates(): void;
     logos(): void;
     master(): void;
-    prompt(): void;
-    stock(): void;
   };
 }
 export let host: Host;
@@ -71,7 +62,7 @@ export const setHost = (h: Host) => (host = h);
 /* ---------- 前回の入口と院（この端末が覚える） ---------- */
 const EKEY = 'aligne-entry-v1';
 /** TOP の入口。save（ダウンロード）は写真を取り出すだけで、作品は作らない。post（守屋先生モード）は鍵を入れた端末だけに出る */
-export type Entry = Exclude<Mode, 'moriya'> | 'save' | 'post';
+export type Entry = Mode | 'save' | 'post';
 export const entry: { mode: Entry; clinicId: string; dropbox: boolean } = { mode: 'assistant', clinicId: '', dropbox: true };
 try {
   const e = JSON.parse(localStorage.getItem(EKEY) || '{}');

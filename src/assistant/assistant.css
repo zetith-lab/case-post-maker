@@ -26,9 +26,6 @@
 .as .ln { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--fg); }
 .as .ln svg { color: var(--mu); }
 .as .go:disabled { background: var(--sf2); color: var(--mu); }
-.as .segs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--sf); }
-.as .segs button { flex: 1; min-height: 40px; padding: 0 12px; border-radius: 8px; text-align: center; color: var(--mu); white-space: nowrap; }
-.as .segs button.on { background: var(--fg); color: #111; font-weight: 700; }
 .as .tick { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--mu); color: transparent; flex: none; }
 .as .on > .tick, .as .tick.on { background: var(--fg); color: #111; box-shadow: none; }
 
@@ -142,7 +139,6 @@
 .as .prv { margin-top: auto; }
 /* 院を選ぶまでは、下を使えない見た目にする */
 .as .wait > :nth-child(n + 3):not(.prv) { opacity: .3; pointer-events: none; }
-.as .wait .segs button { background: var(--sf2); color: var(--fg); min-height: 64px; font-size: 16px; }
 
 /* 型の絵：Canva の投稿（写真が入る所）と、出る写真 */
 .as .tp { display: flex; gap: 16px; }
@@ -156,11 +152,8 @@
 .as .out canvas { width: 100%; height: 100%; }
 /* 向きちがいで何枚も出る型は、後ろに重なりを見せる */
 .as .out.many { margin: 0 8px 8px 0; box-shadow: 0 0 0 1.5px var(--fg), 5px 5px 0 -1px var(--bg), 5px 5px 0 .5px var(--mu), 10px 10px 0 -1px var(--bg), 10px 10px 0 .5px var(--mu); }
-.as .t3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .as .t1 { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; align-items: flex-start; justify-content: flex-start; }
 .as .t1.first { background: var(--sf); }
-.as .t1 .tx { display: grid; }
-.as .t1 .tx b { font-size: 16px; }
 .as .t1 .go { width: 100%; margin-top: auto; }
 .as .groups { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; align-items: start; }
 .as .t2 { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; width: 100%; padding: 12px 0; border-top: 1px solid var(--sf2); }
@@ -179,7 +172,6 @@
 .as .six { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
 .as .six canvas { width: 100%; }
 .as .six small { display: block; white-space: nowrap; }
-.as .six .yet canvas { opacity: .35; }
 .as .works { display: flex; gap: 24px; }
 .as .works button > * { display: block; }
 .as .wk { height: 132px; margin-bottom: 4px; }
@@ -190,7 +182,7 @@
   .as .tp { gap: 12px; }
   .as .groups { gap: 0 24px; }
 }
-@media (max-width: 800px) { .as .t3, .as .groups { grid-template-columns: minmax(0, 1fr); } .as .six { grid-template-columns: repeat(4, 1fr); } }
+@media (max-width: 800px) { .as .groups { grid-template-columns: minmax(0, 1fr); } .as .six { grid-template-columns: repeat(4, 1fr); } }
 
 /* 画面いっぱいに使う（#app のふだんの幅・余白を外す） */
 #app[data-screen="top"], #app[data-screen^="as-"]:not([data-screen="as-edit"]) { max-width: none; padding: 0; gap: 0; }
@@ -206,7 +198,6 @@
 .as .made { width: 100%; }
 .as .made + .made { border-top: 1px solid var(--sf2); padding-top: 12px; }
 .as .made .ims { min-width: 56px; }
-.as .empty-ph { display: grid; place-items: center; align-content: center; gap: 4px; padding: 12px; height: 100%; background: var(--sf); color: var(--mu); text-align: center; font-size: 13px; }
 .as .sent { display: grid; gap: 8px; }
 .as .go .m-ring { width: 20px; height: 20px; }
 .as .mrow[draggable="true"] { cursor: grab; }

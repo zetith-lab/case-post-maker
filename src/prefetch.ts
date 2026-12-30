@@ -29,8 +29,6 @@ const items = new Map<Get, Item>();
 let running = 0;
 let timer = 0;
 const bytes = (but?: Item) => [...items.values()].reduce((v, x) => v + (x !== but && x.file ? x.file.size : 0), 0);
-/** いま持っているもの（確認用） */
-export const held = () => ({ files: [...items.values()].filter((x) => x.file).length, bytes: bytes(), running, wanted: [...items.values()].filter((x) => x.wanted).length });
 
 function add(get: Get, from?: Item): Item {
   let ok!: Item['ok'], ng!: Item['ng'];

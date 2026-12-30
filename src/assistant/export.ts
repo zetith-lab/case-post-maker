@@ -14,7 +14,7 @@ import { backToPatient, forgetMade } from './patient';
 import { openPhotos } from './photos';
 import { showTop } from './top';
 import { openTypes, rememberType } from './types';
-import { allPhotos, clinicName, ctx, entry, host, lacks, photosOf, S, saveWork, setEntry, typeNow, unitsOf, untouched } from './state';
+import { allPhotos, clinicName, ctx, host, lacks, photosOf, S, saveWork, typeNow, unitsOf, untouched } from './state';
 
 interface Out {
   doc: Doc;
@@ -64,7 +64,6 @@ const roundsNow = (): string[] => {
   const after = rs.filter((r) => !r.isBefore);
   return (after.length ? after : rs).map((r) => r.name);
 };
-const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const canSave = () => !!S.patient && S.sessions.length > 0 && dbx.isLoggedIn();
 
 /** 透明な所があれば PNG、なければ JPEG */

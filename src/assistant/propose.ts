@@ -219,7 +219,6 @@ export function proposer(start: Doc) {
       const draw = () => {
         const r = talk.replies[talk.i];
         clearInterval(timer);
-        const a = talk.ask;
         box.innerHTML = `
           <p class="pt-say" role="status" hidden></p>
           ${talk.wait ? waiting() : `${r ? editor(r) + result(r) : ''}

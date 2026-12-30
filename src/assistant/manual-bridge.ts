@@ -53,8 +53,6 @@ interface Manual {
 }
 const found = Object.values(import.meta.glob('../manual/index.ts'))[0] as (() => Promise<Manual>) | undefined;
 
-export const manualReady = !!found;
-
 /** 保存先。作品の写真が全部、今の患者の写真のときだけ（1枚でも別の出どころなら null） */
 function saveTarget(doc: Doc): { p: NonNullable<typeof S.patient>; rounds: string[]; what: string; date: Date } | null {
   const p = S.patient;

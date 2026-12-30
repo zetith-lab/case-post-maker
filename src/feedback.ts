@@ -56,8 +56,6 @@ const h = (html: string) => {
   return t.content.firstElementChild as HTMLElement;
 };
 
-export const feedbackReady = () => !!FORM_ID;
-
 /** 見出しの右に置くボタン（押すとどの画面からでも開く） */
 export const feedbackBtn = () => `<button class="ib" data-fb aria-label="ご意見・改善の提案を送る">${icon('msg')}</button>`;
 

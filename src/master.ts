@@ -220,18 +220,3 @@ export function missingAliases(patients: { procedures: string; doctor: string }[
 
 /** 一致した行（重複なし） */
 export const matchedRows = (ms: Match[]) => [...new Set(ms.map((m) => m.row).filter((r): r is MasterRow => !!r))];
-
-/** 投稿の最後に付ける「施術内容・費用・リスク」の文 */
-export function disclosure(rows: MasterRow[]) {
-  if (!rows.length) return '';
-  const each = (f: (r: MasterRow) => string) =>
-    rows.length === 1 ? f(rows[0]) : rows.filter((r) => f(r)).map((r) => `${r.name}：${f(r)}`).join('\n');
-  const lines = [`【施術内容】${rows.map((r) => r.name).join('、')}`];
-  const price = each((r) => r.price);
-  const risk = each((r) => r.risk);
-  const down = each((r) => r.downtime);
-  if (price) lines.push(`【費用】${rows.length > 1 ? '\n' : ''}${price}`);
-  if (risk) lines.push(`【リスク・副作用】${rows.length > 1 ? '\n' : ''}${risk}`);
-  if (down) lines.push(`【ダウンタイム】${rows.length > 1 ? '\n' : ''}${down}`);
-  return lines.join('\n');
-}

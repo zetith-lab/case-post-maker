@@ -6,7 +6,7 @@ import type { CaseType, Doc, Page } from '../doc/types';
 import { feedbackBtn } from '../feedback';
 import { icon } from '../icons';
 import { ring } from '../ui/motion';
-import { ctx, host, loading, make, photosOf, S, unitsOf } from './state';
+import { ctx, host, loading, make, photosOf, S } from './state';
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const num = (s: string | number) => `<span class="num">${s}</span>`;
@@ -176,9 +176,6 @@ export function typePic(t: CaseType, h: number, room: number, pl: Place = placeO
 }
 
 /* ---------- 言葉 ---------- */
-const LABEL_POS: Record<string, string> = { bl: '左下', tl: '左上', br: '右下', tr: '右上', bc: '下の帯', tc: '上の帯' };
-export const labelWord = (t: CaseType) =>
-  !t.label ? '時期ラベルなし' : t.label.style === 'band' ? `時期ラベルは${t.label.pos === 'tc' ? '上' : '下'}の帯` : `時期ラベル${LABEL_POS[t.label.pos] ?? ''}${t.label.style === 'box' ? '・文字の背景あり' : ''}`;
 export const ratio = (t: Pick<CaseType, 'w' | 'h'>) => {
   const r = t.w / t.h;
   const near = ([[1, 1], [4, 5], [3, 4], [4, 3], [2, 1], [2, 3], [8, 7], [9, 16]] as const).find(([a, b]) => Math.abs(a / b - r) < 0.012);
@@ -189,12 +186,5 @@ export const shape = (t: CaseType) => {
   return `${r > 1.6 ? '横長' : r > 1.12 ? 'やや横長' : r > 0.9 ? 'ほぼ正方形' : '縦長'} ${ratio(t)}`;
 };
 export const how = (t: CaseType) => (t.arrangement === 'split' ? '前後を別々の写真で' : '前後を並べて 1 枚で');
-export const spec = (t: CaseType) => `${t.arrangement === 'split' ? '前後を別々に' : '前後を 1 枚に'}・${ratio(t)}・${num(`${t.w}×${t.h}`)}`;
 /** 組の名前（2 段に別の向きが入る型は「斜め・横」） */
 export const unitName = (u: Page[]) => [...new Set(u.flatMap(photosOf).map((l) => ANGLE_LABEL[l.angleHint ?? 'front']))].join('・') || '写真';
-/** 足りない写真の知らせ（型の絵の下） */
-export const lackText = (d: Doc) =>
-  unitsOf(d)
-    .flatMap((u) => u.flatMap(photosOf))
-    .filter((l) => !l.shotId)
-    .map((l) => `${ANGLE_LABEL[l.angleHint ?? 'front']}の${l.role === 'before' ? '術前' : '術後'}がありません`);

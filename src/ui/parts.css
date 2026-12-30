@@ -18,9 +18,9 @@ html body .btn.small { min-height: 36px; border-radius: 8px; font-size: 14px; }
 html body .as .ln { font-weight: 600; font-size: 15px; }
 
 /* 切り替え：選んだものは、白い塗りではなく一段明るい面 */
-html body :is(.seg, .as .segs, .mn-seg) { padding: 3px; gap: 2px; border-radius: 12px; background: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px rgba(241, 238, 232, .09); }
-html body :is(.seg button, .as .segs button, .mn .mn-seg button) { min-height: 36px; border-radius: 9px; font-size: 14px; font-weight: 500; color: var(--mu); }
-html body :is(.seg button.on, .as .segs button.on, .mn .mn-seg button.on, .mn .mn-seg button[aria-pressed="true"]) { background: var(--lift); color: var(--fg); font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08); }
+html body :is(.seg, .mn-seg) { padding: 3px; gap: 2px; border-radius: 12px; background: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px rgba(241, 238, 232, .09); }
+html body :is(.seg button, .mn .mn-seg button) { min-height: 36px; border-radius: 9px; font-size: 14px; font-weight: 500; color: var(--mu); }
+html body :is(.seg button.on, .mn .mn-seg button.on, .mn .mn-seg button[aria-pressed="true"]) { background: var(--lift); color: var(--fg); font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08); }
 
 /* 選択肢 */
 html body .chip { min-height: 36px; border-radius: 8px; padding: 0 14px; background: none; box-shadow: inset 0 0 0 1px var(--edge); }
@@ -34,7 +34,7 @@ html body :is(input:not([type]), input[type=text], input[type=password], textare
 html body :is(input:not([type]), input[type=text], input[type=password], input[type=number], textarea:not(.mn-ta), select) { border-color: transparent; background-color: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px var(--edge); }
 html body :is(input:not([type]), input[type=text], input[type=password], input[type=number], textarea:not(.mn-ta), select):focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--ac); }
 /* 枠を持つ箱の中の入力・カードの題は、二重に囲まない */
-html body :is(.as .find input, .post-h select) { background-color: transparent; box-shadow: none; }
+html body :is(.as .find input) { background-color: transparent; box-shadow: none; }
 html body .as .find { border-radius: 12px; min-height: 52px; }
 
 /* つまみ */
@@ -56,8 +56,6 @@ html body .mn-rail span { font-size: 13px; }
 html body .pill { height: 40px; border-radius: 8px; background: none; color: var(--fg); box-shadow: inset 0 0 0 1px var(--edge); font-weight: 600; }
 html body .pill svg { color: var(--ac); }
 html body .ib.sm.lab { background: none; border-radius: 8px; box-shadow: none; color: var(--mu); padding: 0 8px; }
-html body .post-h select { border-radius: 8px; background-color: transparent; padding-left: 4px; padding-right: 30px; min-width: 150px; }
-html body .post-f { padding: 8px; }
 
 /* 編集の小さなボタン */
 html body .mn .mn-chip { min-height: 40px; border-radius: 8px; background: none; box-shadow: inset 0 0 0 1px var(--edge); font-size: 14px; }
@@ -84,10 +82,8 @@ html body .ed .ed-sub > span { font-size: 12px; }
 
 /* 小さなアイコンのボタン・入切 */
 html body .ib.sm:not(.lab) { background: none; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--edge); }
-html body :is(.ib.sm, .cmp).on { background: var(--lift); color: var(--fg); }
+html body :is(.ib.sm).on { background: var(--lift); color: var(--fg); }
 html body .m-switch:not([aria-checked="true"]) { background: var(--lift); }
-html body .tg:not([aria-checked="true"]) i { background: var(--lift); box-shadow: none; }
-html body .tg:not([aria-checked="true"]) i::after { background: var(--fg); }
 
 /* 仕上げの、写真の下に並ぶ小さな「調整」 */
 html body .pill.sm { height: 34px; }
