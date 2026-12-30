@@ -105,7 +105,6 @@ textarea { width: 100%; resize: vertical; line-height: 1.5; }
 select { -webkit-appearance: none; appearance: none; padding-right: 30px;
   background-image: linear-gradient(45deg, transparent 50%, var(--mu) 50%), linear-gradient(135deg, var(--mu) 50%, transparent 50%);
   background-position: calc(100% - 16px) 52%, calc(100% - 11px) 52%; background-size: 5px 5px; background-repeat: no-repeat; }
-input[type="range"] { width: 100%; accent-color: var(--ac); }
 
 /* ---------- 写真を選ぶ ---------- */
 .dbx { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; }
@@ -230,7 +229,7 @@ input[type="range"] { width: 100%; accent-color: var(--ac); }
 .ed-sub.on { background: var(--ed-fg); color: #111 !important; }
 .ed-dial { position: relative; flex: none; height: 50px; touch-action: none; cursor: ew-resize; }
 .ed-ticks { position: absolute; inset: 22px 0 8px; opacity: .6;
-  background: repeating-linear-gradient(90deg, var(--ed-mu) 0 1px, transparent 1px 10px);
+  background: linear-gradient(90deg, var(--ed-mu) 1px, transparent 1px) 0 0 / 10px 100%;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); }
 .ed-mark { position: absolute; left: 50%; top: 17px; bottom: 4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ed-ac); }
 .ed-dial-v { position: absolute; inset: 0 0 auto; text-align: center; font: 600 13px ui-monospace, Menlo, monospace; color: var(--ed-ac); }
@@ -247,8 +246,6 @@ input[type="range"] { width: 100%; accent-color: var(--ac); }
   background-image: radial-gradient(circle at 9px 9px, #fff 6.5px, transparent 7px); }
 .ed-toggle input:checked + span::before { background-color: var(--ed-ac); background-image: radial-gradient(circle at 21px 9px, #fff 6.5px, transparent 7px); }
 .ed-sl { display: grid; grid-template-columns: auto 1fr 48px; gap: 10px; align-items: center; padding: 0 4px; color: var(--ed-mu); }
-.ed-sl input { width: 100%; accent-color: var(--ed-ac); }
-.ed-sl input:disabled { opacity: .3; }
 .ed-sl small { font: 500 12px ui-monospace, Menlo, monospace; text-align: right; }
 .ed-tabs { display: flex; justify-content: space-around; border-top: 1px solid var(--ed-sf2); padding-top: 4px; }
 .ed-tab { position: relative; border: 0; background: none; color: var(--ed-mu) !important; display: grid; justify-items: center; gap: 2px;

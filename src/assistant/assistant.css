@@ -339,8 +339,8 @@
 .as .set { display: grid; gap: 8px; }
 .as .set h4 { margin: 0; font-size: 14px; font-weight: 600; color: var(--mu); }
 .as .set-r { display: flex; align-items: center; gap: 12px; min-height: 44px; }
-.as .set-r > span { flex: none; }
-.as .set-r > .sg, .as .set-r > input[type='range'] { flex: 1; min-width: 0; }
+.as .set-r > span:not(.dl) { flex: none; }
+.as .set-r > .sg { flex: 1; min-width: 0; }
 .as .set-r output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
 .as .more { border: 1px solid var(--sf2); border-radius: 12px; }
 .as .more > :not(summary) { margin-left: 14px; margin-right: 14px; }

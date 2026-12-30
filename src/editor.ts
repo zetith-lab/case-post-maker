@@ -8,6 +8,7 @@ import type { Angle } from './classify';
 import { NO_ADJUST, apply, invDelta, renderSide, scaleOf, type Adjust, type Layout, type Options, type Part, type Side } from './render';
 import { cellMatrix, cellXfer } from './finish';
 import { icon } from './icons';
+import { dialHtml, setDial } from './ui/dial';
 
 export interface EditorCtx {
   title: string;
@@ -159,18 +160,18 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
           <button class="ed-chip" data-a="eyeDel" aria-label="選んだぼかしを削除">${icon('trash', 20)}<span>削除</span></button>
           <button class="ed-chip" data-a="eyeLink" aria-label="左右の目をいっしょに動かす">${icon('link', 20)}<span>左右連動</span></button>
         </div>
-        <div class="ed-sl">${icon('blur', 18)}<input type="range" data-c="eyeSize" min="0.04" max="0.4" step="0.005" aria-label="ぼかしの大きさ"><small data-v="eye"></small></div>
-        <div class="ed-sl"><span class="ed-sl-t">縦横</span><input type="range" data-c="eyeRatio" min="0.25" max="1.2" step="0.01" aria-label="ぼかしの縦横比（縦の長さ ÷ 横の長さ）"><small data-v="eyeRatio"></small></div>
+        <div class="ed-sl">${icon('blur', 18)}${dialHtml('data-c="eyeSize"', { min: 0.04, max: 0.4, step: 0.005, label: 'ぼかしの大きさ' })}<small data-v="eye"></small></div>
+        <div class="ed-sl"><span class="ed-sl-t">縦横</span>${dialHtml('data-c="eyeRatio"', { min: 0.25, max: 1.2, step: 0.01, label: 'ぼかしの縦横比（縦の長さ ÷ 横の長さ）' })}<small data-v="eyeRatio"></small></div>
       </section>
       <section class="ed-panel" data-p="color">
         <h3 class="ed-h">${icon('color', 16)}色合わせ</h3>
-        <div class="ed-sl">${icon('color', 18)}<input type="range" data-c="color" min="0" max="2" step="0.05" aria-label="色合わせの強さ（100% で術前と術後の肌の明るさ・色がそろう）"><small data-v="color"></small></div>
+        <div class="ed-sl">${icon('color', 18)}${dialHtml('data-c="color"', { min: 0, max: 2, step: 0.05, home: 1, label: '色合わせの強さ（100% で術前と術後の肌の明るさ・色がそろう）' })}<small data-v="color"></small></div>
         <div class="ed-chips"><button class="ed-chip wide" data-hold>${icon('compare', 20)}<span>押している間 補正なし</span></button></div>
       </section>
       <section class="ed-panel" data-p="onion">
         <h3 class="ed-h">${icon('onion', 16)}重ねて確認</h3>
         <div class="ed-chips"><label class="ed-chip ed-toggle wide"><input type="checkbox" data-c="onionOn"><span data-v="onionLabel"></span></label></div>
-        <div class="ed-sl">${icon('onion', 18)}<input type="range" data-c="onion" min="0.1" max="0.9" step="0.05" aria-label="重ねる濃さ"><small data-v="onion"></small></div>
+        <div class="ed-sl">${icon('onion', 18)}${dialHtml('data-c="onion"', { min: 0.1, max: 0.9, step: 0.05, home: 0.5, label: '重ねる濃さ' })}<small data-v="onion"></small></div>
       </section>
       <section class="ed-panel" data-p="auto">
         <h3 class="ed-h">${icon('wand', 16)}自動の位置に戻す</h3>
@@ -311,15 +312,15 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
     const eyeSize = q<HTMLInputElement>('[data-c="eyeSize"]');
     const faceW = work[sel].shot.a.faceW || 1;
     eyeSize.disabled = !target || (selBlur < 0 && !link);
-    if (target && document.activeElement !== eyeSize) eyeSize.value = String(target.rx / faceW);
+    if (target) setDial(eyeSize, target.rx / faceW);
     q('[data-v="eye"]').textContent = target ? `${Math.round((target.rx / faceW) * 100)}` : '—';
     const eyeRatio = q<HTMLInputElement>('[data-c="eyeRatio"]');
     eyeRatio.disabled = eyeSize.disabled;
     const ratio = target ? target.ry / Math.max(1e-6, target.rx) : 0.6;
-    if (target && document.activeElement !== eyeRatio) eyeRatio.value = String(ratio);
+    if (target) setDial(eyeRatio, ratio);
     q('[data-v="eyeRatio"]').textContent = target ? `${Math.round(ratio * 100)}%` : '—';
     // 色
-    q<HTMLInputElement>('[data-c="color"]').value = String(colorMatch);
+    setDial(q<HTMLInputElement>('[data-c="color"]'), colorMatch);
     q('[data-v="color"]').textContent = `${Math.round(colorMatch * 100)}%`;
     el.classList.toggle('raw', raw);
     qa('[data-hold]').forEach((b) => b.classList.toggle('on', raw));
@@ -327,7 +328,7 @@ export function openEditor(root: HTMLElement, ctx: EditorCtx) {
     if (N > 1) {
       q<HTMLInputElement>('[data-c="onionOn"]').checked = onion > 0;
       q('[data-v="onionLabel"]').textContent = `${labels[sel] || '選んだ写真'}に${labels[other(sel)] || 'もう一方'}を重ねる`;
-      q<HTMLInputElement>('[data-c="onion"]').value = String(onionAlpha);
+      setDial(q<HTMLInputElement>('[data-c="onion"]'), onionAlpha);
       q<HTMLInputElement>('[data-c="onion"]').disabled = !onion;
       q('[data-v="onion"]').textContent = `${Math.round(onionAlpha * 100)}%`;
     }

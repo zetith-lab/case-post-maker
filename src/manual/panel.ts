@@ -18,6 +18,7 @@ import './panel.css';
 
 /** 1 枚の写真に置けるぼかしの数 */
 const BLUR_MAX = 8;
+import { dialHtml, setDial } from '../ui/dial';
 import { switchHtml } from '../ui/motion';
 
 /** ロゴの色は types.ts にまだ無いが、描画側（src/doc/render.ts）は color があれば使う */
@@ -81,9 +82,11 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
   /** 目的ごとのまとまり。now = 閉じていても見える「今の設定」（HTML） */
   const sec = (key: string, icon: string, title: string, note: string, now: string, body: string, open = false) =>
     `<details class="mn-cat" data-sec="${key}" ${opened[`${scope}:${key}`] ?? (open && (key === 'many' || !scope.startsWith('many-'))) ? 'open' : ''}><summary><span class="mn-cat-i">${ic(icon, 20)}</span><span class="mn-cat-t"><b>${title}</b><small>${note}</small></span><span class="mn-cat-n">${now}</span>${ic('chev', 14)}</summary><div class="mn-sec-b">${body}</div></details>`;
+  /** 2 回タップで戻す値（調整なしの状態がはっきりしているものだけ） */
+  const homeOf = (f: string) => (/^(adjust\.zoom|opacity|band\.opacity|lineSizes\.\d+)$/.test(f) ? 100 : /^(adjust\.rot|tone\.\w+|letterSpacing|radius|blackBg)$/.test(f) ? 0 : undefined);
   /** k = 表示する値 ÷ 中の値（% で見せるときは 100） */
   const slider = (label: string, f: string, v: number, min: number, max: number, step = 1, k = 1, unit = '') =>
-    `<div class="mn-row sl"><span>${label}</span><input type="range" data-f="${f}" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v * k}" aria-label="${label}">
+    `<div class="mn-row sl"><span>${label}</span>${dialHtml(`data-f="${f}" data-k="${k}"`, { min, max, step, value: v * k, label, home: homeOf(f) })}
      <label class="mn-num"><input type="number" inputmode="decimal" data-f="${f}" data-k="${k}" step="${step}" value="${fmt(v * k)}" aria-label="${label}の数値">${unit ? `<small>${unit}</small>` : ''}</label></div>`;
   const num = (label: string, f: string, v: number) =>
     `<label class="mn-num lab"><small>${label}</small><input type="number" inputmode="decimal" data-f="${f}" data-k="1" value="${fmt(v)}" aria-label="${label}"></label>`;
@@ -347,7 +350,8 @@ export function makePanel(ed: Ed, el: HTMLElement, hook: PanelHooks) {
       if (v == null) return;
       const k = i.dataset.k ? Number(i.dataset.k) : 0;
       const s = k ? (i.type === 'number' ? fmt(Number(v) * k) : String(Number(v) * k)) : String(v);
-      if (i.value !== s) i.value = s;
+      if (i.type === 'range') setDial(i, s);
+      else if (i.value !== s) i.value = s;
     });
     structure = ''; // 値が変わったので、次は必ず作り直す
   };

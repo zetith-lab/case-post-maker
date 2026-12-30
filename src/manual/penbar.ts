@@ -3,6 +3,7 @@ import type { PenEnd, PenKind, PenLayer, PenStyle } from '../doc/types';
 import { esc, h, ic } from './dom';
 import { clamp, isLight } from './ops';
 import type { Ed } from './state';
+import { dialHtml } from '../ui/dial';
 import './penbar.css';
 
 export const PEN_NAME: Record<PenKind, string> = { ball: 'ボールペン', pencil: '鉛筆', marker: '蛍光ペン' };
@@ -78,7 +79,7 @@ export function makePenBar(ed: Ed, host: HTMLElement): PenBar {
   const seg = (label: string, f: string, now: unknown, opts: readonly (readonly [unknown, string, string?])[]) =>
     `<div class="mn-seg" role="group" aria-label="${label}">${opts.map(([v, t, tip]) => `<button class="${v === now ? 'on' : ''}" aria-pressed="${v === now}" data-p="${f}" data-v='${JSON.stringify(v)}' ${tip ? `aria-label="${tip}" title="${tip}"` : ''}>${t}</button>`).join('')}</div>`;
   const range = (label: string, f: string, v: number, min: number, max: number, unit = '') =>
-    `<label class="mn-pr"><span>${label}</span><input type="range" data-p="${f}" min="${min}" max="${max}" value="${v}" aria-label="${label}"><output>${v}${unit}</output></label>`;
+    `<label class="mn-pr"><span>${label}</span>${dialHtml(`data-p="${f}"`, { min, max, value: v, label })}<output>${v}${unit}</output></label>`;
   const paint = () => {
     if (!bar) return;
     const s = memo.style, l = memo.by[s.pen], mk = s.pen === 'marker';
@@ -119,7 +120,7 @@ export function makePenBar(ed: Ed, host: HTMLElement): PenBar {
       const i = e.target as HTMLInputElement;
       const f = i.dataset.p!;
       set(f, i.type === 'color' ? i.value : f === 'opacity' ? Number(i.value) / 100 : Number(i.value));
-      const o = i.parentElement!.querySelector('output');
+      const o = i.closest('.mn-pr')?.querySelector('output');
       if (o) o.textContent = `${i.value}${f === 'opacity' ? '%' : ''}`;
     });
     b.addEventListener('change', paint);

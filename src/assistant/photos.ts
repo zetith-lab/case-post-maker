@@ -8,6 +8,7 @@ import { ruleOf } from '../finish';
 import { icon } from '../icons';
 import { newSide, PART_LABEL, type Part, type Side } from '../render';
 import { bindSwitch, skeleton, switchHtml, toast } from '../ui/motion';
+import { dialHtml } from '../ui/dial';
 import { openManage } from './manage';
 import * as PF from '../profile';
 import { openExport } from './export';
@@ -120,7 +121,7 @@ function common(): string {
   const size = other ? 'x' : sizeOf(r.w, r.h) || 'x';
   const clear = !!all[0].clear;
   return `<div class="set"><h4>組み合わせ</h4>${seg('combo', COMBOS, r.combo, '組み合わせ')}${r.combo === 'free' ? `<div class="set-r"><span>枚数</span>${seg('n', FREE_N.map((x) => [String(x), String(x)]), String(r.n), '枚数')}</div>` : ''}</div>
-    <div class="set"><h4>並べ方</h4>${seg('lay', LAYS, r.lay, '並べ方')}${r.lay !== 'split' && r.n > 1 ? `<label class="set-r"><span>すき間</span><input type="range" data-gap min="0" max="60" step="2" value="${r.gap}"><output>${r.gap}</output></label>
+    <div class="set"><h4>並べ方</h4>${seg('lay', LAYS, r.lay, '並べ方')}${r.lay !== 'split' && r.n > 1 ? `<label class="set-r"><span>すき間</span>${dialHtml('data-gap', { min: 0, max: 60, step: 2, value: r.gap, label: 'すき間' })}<output>${r.gap}</output></label>
       ${r.gap && r.color && !clear ? `<div class="set-r"><span>すき間の色</span>${seg('color', [['#ffffff', '白'], ['#000000', '黒']], r.color, 'すき間の色')}</div>` : ''}` : ''}</div>
     <div class="set"><h4>大きさ${r.lay === 'split' ? '（1枚分）' : ''}</h4>${seg('size', [...SIZES.map(([k]): [string, string] => [k, k]), ['x', 'ほか']], size, '大きさ')}${size === 'x' ? `<div class="set-r wd"><label>幅<input data-w inputmode="numeric" value="${r.w}"></label><label>高さ<input data-hh inputmode="numeric" value="${r.h}"></label></div><small>Canva で写真欄を選び、「配置」に出る幅と高さ</small>` : ''}</div>
     <div class="set"><h4>寄り（全部の写真）</h4>${seg('part', PARTS, parts.size === 1 ? [...parts][0] : '-', '寄り')}</div>
@@ -128,7 +129,7 @@ function common(): string {
       ${lb('before') || lb('after') ? `<div class="set-r wd">${lb('before') ? `<label>術前<input data-wordb value="${esc(textFor('before'))}"></label>` : ''}${lb('after') ? `<label>術後<input data-word value="${esc(textFor('after'))}"></label>` : ''}</div>` : ''}
       ${all.some((l) => l.label) && all.every((l) => l.label?.style !== 'band') ? `<div class="set-r"><span>位置</span>${seg('posall', POS, new Set(all.map((l) => l.label?.pos ?? '')).size === 1 ? all[0].label!.pos : '-', '時期ラベルの位置')}</div>` : ''}
       <div class="opt"><span>目元ぼかし</span>${switchHtml('bl', all.every((l) => l.blurEyes), '目元ぼかし')}</div>
-      <label class="set-r"><span>背景の黒</span><input type="range" data-black min="0" max="100" step="5" value="${all[0].blackBg}" ${clear ? 'disabled' : ''}><output>${all[0].blackBg}%</output></label></div>
+      <label class="set-r"><span>背景の黒</span>${dialHtml('data-black', { min: 0, max: 100, step: 5, value: all[0].blackBg, label: '背景の黒', off: clear })}<output>${all[0].blackBg}%</output></label></div>
     <details class="more" ${more ? 'open' : ''}><summary>くわしく</summary><div class="opt"><span>背景を透明にする</span>${switchHtml('cb', clear, '背景を透明にする')}</div>
       ${r.lay !== 'split' && r.n > 1 ? `<div class="opt"><span>すき間を透明にする</span>${switchHtml('cg', clear || r.color === null, 'すき間を透明にする')}</div>` : ''}<small>透明にすると、PNG で書き出します</small></details>`;
 }
@@ -224,7 +225,7 @@ function bind(root: HTMLElement) {
   const range = (q: string, input: (v: number) => void, done: (v: number) => void, unit = '') => {
     const e = root.querySelector<HTMLInputElement>(q);
     if (!e) return;
-    e.oninput = () => ((e.nextElementSibling!.textContent = e.value + unit), input(Number(e.value)));
+    e.oninput = () => ((e.closest('.dl')!.nextElementSibling!.textContent = e.value + unit), input(Number(e.value)));
     e.onchange = () => (cancelAnimationFrame(raf), done(Number(e.value)));
   };
   range('[data-black]', (v) => live(root, { blackBg: v }), (v) => edit(ids(), { blackBg: v }), '%');

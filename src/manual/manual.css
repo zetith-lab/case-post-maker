@@ -103,8 +103,7 @@
 .mn-sec-b > * { min-width: 0; }
 .mn-row { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 36px; }
 .mn-row > span:first-child { font-size: 13px; color: var(--m-mu); line-height: 1.35; }
-.mn-row.sl { grid-template-columns: 62px minmax(0, 1fr) 62px; }
-.mn input[type="range"] { width: 100%; min-width: 0; height: 32px; margin: 0; accent-color: var(--m-fg); touch-action: pan-y; }
+.mn-row.sl { grid-template-columns: 68px minmax(0, 1fr) 62px; }
 .mn :is(input[type="text"], input[type="number"], textarea, select) { width: 100%; min-width: 0; min-height: 36px; border: 0; border-radius: 9px; background: var(--m-sf2); padding: 8px 8px; font-size: 14px; }
 .mn textarea { line-height: 1.5; resize: vertical; display: block; }
 .mn-num { position: relative; display: block; }
