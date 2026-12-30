@@ -52,8 +52,18 @@ export function pagesOut(): { p: Page; name: string }[] {
       }),
     );
 }
-/** 作成済みのフォルダに付ける撮影回（術後の回。術後がなければ術前） */
-const roundNow = () => S.rounds[S.o.after]?.name ?? S.rounds.find((r) => r.shots.length)?.name ?? '';
+/** 書き出しから外した組を除いた作品（カスタムへ渡す） */
+const onlyUsed = (d: Doc): Doc => {
+  const pages = unitsOf(d).filter((u) => !S.off.has(u[0].id)).flat();
+  return pages.length ? { ...d, pages } : d;
+};
+/** 作成済みのフォルダに付ける撮影回。書き出す写真の術後の回（術後がなければ術前） */
+const roundsNow = (): string[] => {
+  const ids = new Set(pagesOut().flatMap((f) => photosOf(f.p).map((l) => l.shotId)));
+  const rs = S.rounds.filter((r) => r.shots.some((s) => ids.has(s.id)));
+  const after = rs.filter((r) => !r.isBefore);
+  return (after.length ? after : rs).map((r) => r.name);
+};
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const canSave = () => !!S.patient && S.sessions.length > 0 && dbx.isLoggedIn();
 
@@ -142,7 +152,7 @@ function draw() {
       return canSave() ? `<button class="sub" data-savemore>${icon('folder', 18)}Dropbox にも保存</button>` : '';
     }
     if (!canSave()) return '<small>Dropbox にログインすると、作成済みにも保存できます</small>';
-    return `<small>書き出すときに、Dropbox にも保存するか聞きます（保存先：${esc(showFolder(dbx.createdFolder(S.patient, { rounds: [roundNow()], what: S.type!.name, date: new Date() })))}）</small>`;
+    return `<small>書き出すときに、Dropbox にも保存するか聞きます（保存先：${esc(showFolder(dbx.createdFolder(S.patient, { rounds: roundsNow(), what: S.type!.name, date: new Date() })))}）</small>`;
   };
   const main = busy
     ? `<span class="ok" data-busy><span data-ring></span><span data-msg>${busy.text}</span></span><button class="sub" data-stop>やめる</button>`
@@ -175,14 +185,14 @@ function draw() {
   on(root, '[data-go="types"]', leave(openTypes));
   on(root, '[data-go="patient"]', leave(backToPatient));
   on(root, '[data-go="top"]', leave(() => showTop()));
-  on(root, '[data-manual]', () => void startManual({ from: 'doc', doc: S.doc! }, openExport));
+  on(root, '[data-manual]', () => void startManual({ from: 'doc', doc: onlyUsed(S.doc!) }, openExport));
   on(root, '[data-run]', () => void run());
   on(root, '[data-stop]', () => busy?.stop.abort());
   on(root, '[data-again]', () => void give(current()!));
   on(root, '[data-savemore]', () => void save1(current()!));
   on(root, '[data-relogin]', async (b) => {
+    if (!saveWork() && !confirm('途中の作業を、この端末に残せませんでした。\nログインの画面に移ると、今の調整は消えます。\n\nこのまま進みますか？')) return;
     b.disabled = true;
-    saveWork();
     await dbx.loginAgain().catch((e) => {
       b.disabled = false;
       toast(String((e as Error).message ?? e), { error: true, ms: 5000 });
@@ -201,7 +211,7 @@ async function run() {
   if (busy) return;
   const doc = S.doc!, off = offKey(), fs = pagesOut(), what = S.type!.name;
   // 患者を選んでいるときは、書き出しの最初に毎回「Dropbox にも保存しますか？」と聞く
-  const wantSave = canSave() && (await askSave(S.patient!, { rounds: [roundNow()], what, date: new Date() }, fs.length));
+  const wantSave = canSave() && (await askSave(S.patient!, { rounds: roundsNow(), what, date: new Date() }, fs.length));
   const stop = new AbortController();
   busy = { text: '準備中', p: 0, stop };
   draw();
@@ -264,7 +274,7 @@ async function give(r: Out) {
 async function save1(r: Out) {
   const p = S.patient;
   if (!p || r.saving || r.saved >= r.files.length) return;
-  const to = { rounds: [roundNow()], what: S.type!.name, date: r.date };
+  const to = { rounds: roundsNow(), what: S.type!.name, date: r.date };
   const from = r.saved;
   Object.assign(r, { saving: true, error: '', relogin: false });
   if (shown()) draw();

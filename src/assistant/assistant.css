@@ -351,7 +351,8 @@
 .as .set-r > span { flex: none; }
 .as .set-r > .sg, .as .set-r > input[type='range'] { flex: 1; min-width: 0; }
 .as .set-r output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
-.as .more { border: 1px solid var(--sf2); border-radius: 12px; padding: 0 14px; }
+.as .more { border: 1px solid var(--sf2); border-radius: 12px; }
+.as .more > :not(summary) { margin-left: 14px; margin-right: 14px; }
 .as .more summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 600; list-style: none; }
 .as .more summary::-webkit-details-marker { display: none; }
 .as .more summary::after { content: '開く'; margin-left: auto; color: var(--ac); font-weight: 400; font-size: 14px; }
@@ -376,5 +377,6 @@
   .as.v-as-photos > .two > .side { position: static; height: auto; min-height: 0; }
 }
 .as .unit-h > span:first-child { flex: 1; min-width: 0; }
-.as .more summary { border: 0; background: none; padding: 0; margin: 0; }
+/* 枠は外側の .more だけ（ui/parts.css の細い枠は消す） */
+html body .as .more > summary { border: 0; background: none; box-shadow: none; border-radius: 11px; padding: 0 14px; margin: 0; }
 .as .more summary::before { content: none; }

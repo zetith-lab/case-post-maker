@@ -17,7 +17,7 @@ import { setTalk } from './propose';
 import { openSave } from './save';
 import { senzaiBox } from './senzai';
 import { dropManual, listWorks, MAX_WORKS, workTitle } from './works';
-import { entry, host, loadSample, loadWork, reset, roundWord, S, sampleDoc, sampleLabel, sampleReady, setEntry, useRoot, type Entry, type Mode, type Recent } from './state';
+import { entry, host, loadSample, loadWork, reset, roundWord, S, sampleDoc, sampleLabel, sampleReady, saveWork, setEntry, useRoot, type Entry, type Mode, type Recent } from './state';
 
 const ENT: Record<Entry, [title: string, sub: string, flow: string[]]> = {
   assistant: ['シンプル', 'Canva に載せる症例写真を、前後をそろえて作る', ['撮影回', '写真', '書き出し']],
@@ -212,6 +212,9 @@ export function showTop(error = '') {
       if (S.patient || S.rounds.length) reset(null, []);
       return void startManual({ from: 'doc', doc: postNow() }, showTop);
     }
+    // 直前に開いた患者の写真を、候補に出さない
+    saveWork();
+    reset(null, []);
     void startManual(k === 'template' ? { from: 'template' } : k === 'cases' ? { from: 'cases', cases: [{}, {}] } : { from: 'blank' }, showTop, { free: true });
   });
   on(root, '[data-recent]', (b) => open(recent[Number(b.dataset.recent)].p));

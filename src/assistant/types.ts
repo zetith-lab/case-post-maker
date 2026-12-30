@@ -2,7 +2,7 @@
 import type { CaseType } from '../doc/types';
 import { toast } from '../ui/motion';
 import { openPhotos } from './photos';
-import { allPhotos, commit, entry, hasPhotos, host, loading, loadTypes, S, start, store } from './state';
+import { allPhotos, commit, entry, fillIn, hasPhotos, host, loading, loadTypes, S, start, store } from './state';
 
 const KEY = 'aligne-simple-last-v1';
 const lasts = (): Record<string, CaseType> => {
@@ -48,8 +48,8 @@ export function refreshTypes() {
   if (host.screen() !== 'as-photos') return;
   if (!loading() && hasPhotos()) {
     if (!S.doc) start(firstType());
-    // 読み込めなかった写真があとから入ったとき、空いている枠があれば入れ直す
-    else if (allPhotos(S.doc).some((l) => !l.shotId)) start(S.type!);
+    // 読み込めなかった写真があとから入ったとき。手で直した分と取り消しの履歴は残す
+    else if (allPhotos(S.doc).some((l) => !l.shotId)) fillIn();
   }
   openPhotos();
 }

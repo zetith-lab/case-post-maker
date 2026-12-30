@@ -269,7 +269,7 @@ export function openManual(opts: ManualOptions): void {
     const more = i + 1 < ids.length;
     const s = sheet(el, `${role}を選ぶ${ids.length > 1 ? `（${i + 1} / ${ids.length}）` : ''}`, ed.shots.length
       ? ''
-      : '<p class="mn-p">選べる写真がまだありません。先に患者の写真を読み込んでから、この画面を開いてください。写真の枠はそのまま残ります。</p>', end);
+      : '<p class="mn-p">選べる患者の写真がありません。患者の写真を使うときは、TOP で患者を選んでから始めてください。端末にある写真は、左の「画像」から入れられます。</p>', end);
     if (!ed.shots.length) return;
     const box = s.el.querySelector<HTMLElement>('.mn-sheet')!;
     fillPicker(box, {

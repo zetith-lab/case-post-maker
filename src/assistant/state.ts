@@ -313,6 +313,48 @@ export function start(t: CaseType) {
   commit(keepHidden(d, old), off);
   asMade = JSON.stringify(typeNow());
 }
+/** 続きから開いたとき、まだ読めていなかった写真（枠の id → 使っていた写真とぼかし） */
+let lost = new Map<string, { ref: ShotRef; blurs: PhotoLayer['blurs']; shot: string }>();
+/** あとから読めた写真を、空いている枠にだけ入れる。前後がそろった向きが増えたら、チェックなしで足す */
+export function fillIn() {
+  const old = S.doc!, pair = recipeOf(S.type!).combo === 'pair';
+  const [fresh] = build(S.type!);
+  const news = allPhotos(fresh), was = allPhotos(old), off = new Set(S.off);
+  const used = new Set(was.map((l) => l.shotId));
+  const same = (a: PhotoLayer, b: PhotoLayer) => a.angleHint === b.angleHint && a.role === b.role;
+  let d = old;
+  for (const [i, l] of was.entries()) {
+    if (l.shotId) continue;
+    const m = lost.get(l.id);
+    const back = m && S.rounds[m.ref.round]?.shots.find((s) => s.name === m.ref.name)?.id;
+    const at = pair ? news.find((x) => same(x, l)) : news[i] && same(news[i], l) ? news[i] : undefined;
+    const id = back ?? (at?.shotId && (l.part || !used.has(at.shotId)) ? at.shotId : null);
+    if (!id) continue;
+    used.add(id);
+    d = updateLayers(d, l.id, {
+      shotId: id,
+      ...(back && m.blurs?.shot === m.shot ? { blurs: { ...m.blurs, shot: id } } : {}),
+      ...(l.label ? { label: { ...l.label, text: textOf({ ...l, shotId: id }) } } : {}),
+    });
+  }
+  for (const u of unitsOf(d)) {
+    const before = u.flatMap(photosOf).some((l) => !was.find((x) => x.id === l.id)!.shotId);
+    if (before && !lacks(u).length) off.delete(u[0].id);
+  }
+  if (pair) {
+    const have = new Set(was.map((l) => l.angleHint));
+    for (const u of unitsOf(fresh)) {
+      if (lacks(u).length || have.has(photosOf(u[0])[0].angleHint)) continue;
+      off.add(u[0].id);
+      d = { ...d, pages: [...d.pages, ...u] };
+      for (const l of u.flatMap(photosOf)) {
+        const f = was.find((x) => x.role === l.role) ?? was[0];
+        d = updateLayers(d, l.id, { part: f.part, blurEyes: f.blurEyes, blackBg: f.blackBg, clear: f.clear, colorMatch: f.colorMatch, label: f.label && { ...f.label, text: textOf(l) } });
+      }
+    }
+  }
+  if (d !== old) commit(d, off);
+}
 /** 開いたときのままか（テンプレから変えていないか） */
 let asMade = '';
 export const untouched = () => JSON.stringify(typeNow()) === asMade;
@@ -691,24 +733,36 @@ export function dropWork(path: string) {
   delete o[path];
   put(o);
 }
-const put = (o: Record<string, Work>) => {
+let told = false;
+/** 残せたら true。残せなくても作業は続けられるので、知らせるのは最初の 1 回だけ */
+const put = (o: Record<string, Work>): boolean => {
   try {
     localStorage.setItem(WKEY, JSON.stringify(o));
-  } catch {
-    /* 残せなくても作業は続けられる */
+    told = false;
+    return true;
+  } catch (e) {
+    console.error(e);
+    if (!told && document.visibilityState === 'visible') {
+      told = true;
+      toast('途中の作業を、この端末に残せませんでした（端末の空きが足りないかもしれません）。画面を閉じる前に書き出してください', { error: true, ms: 8000 });
+    }
+    return false;
   }
 };
-export function saveWork() {
+/** 途中の作業を残す。残せなかったときだけ false */
+export function saveWork(): boolean {
   const { patient, doc, type } = S;
-  if (!patient || !S.sessions.length || !doc || !type || loading()) return;
+  if (!patient || !S.sessions.length || !doc || !type || loading()) return true;
   const keep = new Set(host.recent().map((r) => r.p.path));
   const o = Object.fromEntries(Object.entries(works()).filter(([p]) => keep.has(p)));
   o[patient.path] = { v: 1, path: patient.path, at: new Date().toISOString(), sessions: S.sessions, clinicId: entry.clinicId, type, doc, shots: refsOf(doc), off: [...S.off], o: S.o };
-  put(o);
+  return put(o);
 }
 /** 続きから：読み直した写真を当てはめる */
 export function applyWork(w: Work): number {
   const { doc, miss } = relink(w.doc, w.shots);
+  const now = new Map(allPhotos(doc).map((l) => [l.id, l.shotId]));
+  lost = new Map(allPhotos(w.doc).flatMap((l) => (l.shotId && !now.get(l.id) && w.shots[l.shotId] ? [[l.id, { ref: w.shots[l.shotId], blurs: l.blurs, shot: l.shotId }] as const] : [])));
   S.type = store.find(w.type.id) ?? w.type;
   S.o = S.rounds[w.o.after] ? w.o : { ...w.o, after: S.o.after };
   S.hist = [];
