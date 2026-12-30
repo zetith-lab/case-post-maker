@@ -24,6 +24,8 @@ import { fillPicker, newMemo } from './picker';
 import { makeStage } from './stage';
 import { Ed } from './state';
 import type { ShotChoice } from './state';
+import { GROUPS } from './presets';
+import type { Facts } from './presets';
 import { photoLabel, startDoc } from './start';
 import type { ManualStart } from './start';
 import { listTemplates, removeTemplate, saveTemplate } from './templates';
@@ -61,6 +63,10 @@ export interface ManualOptions {
   lost?(doc: Doc): number;
   /** 書き出す前の確認。false なら書き出さない */
   review?(root: HTMLElement, doc: Doc, ctx: RenderCtx, goPage: (i: number) => void): Promise<boolean>;
+  /** 患者の術式から分かること。テンプレートの施術名・費用・リスクに入れる */
+  facts?: Facts;
+  /** 患者を選ばずに始めたとき。テンプレートに写真を自動で入れない（前に開いた患者の写真が混ざらないように） */
+  noFill?: boolean;
   /** 「追加」で選べるページのひな形 */
   pages?: { label: string; note: string; make(): Page }[];
   /** 左の列の最後に足すボタン。押したら open。直した作品は set で返す（1 手として積む） */
@@ -102,8 +108,8 @@ export function openManual(opts: ManualOptions): void {
       <button class="mn-ok" data-do="export">${ic('share', 18)}書き出し</button>
     </header>
     <nav class="mn-rail" aria-label="追加">
-      ${[['photo', 'photos', '写真'], ['text', 'text', 'テキスト'], ['shape', 'shapes', '図形'], ['image', 'plus', '画像'], ['logo', 'logo', 'ロゴ'], ['tpl', 'layers', 'テンプレ']]
-        .map(([k, i, t]) => `<button data-add="${k}" aria-label="${k === 'tpl' ? 'マイテンプレート' : `${t}を追加`}">${ic(i, 24)}<span>${t}</span></button>`).join('')}${opts.helper ? `<button data-do="helper">${ic(opts.helper.icon, 24)}<span>${esc(opts.helper.label)}</span></button>` : ''}
+      ${[['photo', 'photos', '写真'], ['text', 'text', 'テキスト'], ['shape', 'shapes', '図形'], ['pen', 'pen', 'ペン'], ['logo', 'logo', 'ロゴ'], ['image', 'plus', '画像'], null, ['tpl', 'layers', 'テンプレ']]
+        .map((x) => (x ? `<button data-add="${x[0]}" aria-label="${x[0] === 'tpl' ? 'テンプレートを選ぶ' : x[0] === 'pen' ? 'ペンで描く' : `${x[2]}を追加`}">${ic(x[1], 24)}<span>${x[2]}</span></button>` : '<hr>')).join('')}${opts.helper ? `<button data-do="helper">${ic(opts.helper.icon, 24)}<span>${esc(opts.helper.label)}</span></button>` : ''}
     </nav>
     <main class="mn-main"></main>
     <aside class="mn-side">
@@ -162,17 +168,15 @@ export function openManual(opts: ManualOptions): void {
       return stage.startText(t.id);
     }
     const T: Record<string, Partial<TextLayer>> = {
-      title: { text: '見出し', size: 96 * s, weight: 700, align: 'center', w: W * 0.8, font: FONTS[0].css, lineHeight: 1.25 },
-      body: { text: '文字を入力', size: 40 * s, weight: 500, align: 'left', w: W * 0.6, font: FONTS[1].css, lineHeight: 1.5 },
+      text: { text: '文字を入力', size: 64 * s, weight: 700, align: 'center', w: W * 0.7, font: FONTS[1].css, lineHeight: 1.35 },
       list: { text: '鼻尖形成\n鼻翼縮小\n軟骨移植', size: 44 * s, weight: 500, align: 'left', w: W * 0.5, font: FONTS[1].css, bullet: 'check', lineHeight: 1.6 },
       band: { text: '施術内容', size: 48 * s, weight: 700, align: 'center', color: '#ffffff', w: W * 0.4, font: FONTS[1].css, lineHeight: 1.3, band: { color: '#111111', padding: Math.round(16 * s), radius: 0 } },
       tate: { text: '縦書きの文字', size: 64 * s, weight: 500, align: 'left', vertical: true, w: 90 * s, h: 560 * s, font: FONTS[0].css, lineHeight: 1.5 },
     };
-    const [l] = add([fitText(newLayer('text', T[k]) as TextLayer)]);
+    const [l] = add([fitText(newLayer('text', { color: ed.page.bg && !isLight(ed.page.bg) ? '#ffffff' : '#111111', ...T[k] }) as TextLayer)]);
     stage.startText(l.id);
   };
   const addShape = (k: string) => {
-    if (k === 'pen') return pen.start();
     const s = short() / 1080;
     if (k === 'curve') {
       // 前に置いた曲線があれば、同じ見た目にする。初めは、写真の上なら白
@@ -340,20 +344,20 @@ export function openManual(opts: ManualOptions): void {
     pop = null;
     el.querySelectorAll('.mn-rail .on').forEach((b) => b.classList.remove('on'));
   };
-  const MENU: Record<string, { title: string; items: [string, string][]; go(k: string): void }> = {
+  const MENU: Record<string, { title: string; items: ([string, string] | null)[]; go(k: string): void }> = {
     photo: {
       title: '症例写真',
-      items: [['one', `${ic('page', 26)}<b>1 枚</b>`], ['circle', `<i class="mn-circ"></i><b>丸い写真</b>`], ['lr', `${ic('lr', 26)}<b>前後（左右）</b>`], ['tb', `${ic('tb', 26)}<b>前後（上下）</b>`], ['four', `${ic('grid', 26)}<b>前後 2 組（2×2）</b>`], ['arrange', `${ARRANGE_IC}<b>並べて配置</b>`]],
+      items: [['lr', `${ic('lr', 26)}<b>前後（左右）</b>`], ['tb', `${ic('tb', 26)}<b>前後（上下）</b>`], ['four', `${ic('grid', 26)}<b>前後 2 組（2×2）</b>`], ['arrange', `${ARRANGE_IC}<b>並べて配置</b>`], null, ['one', `${ic('page', 26)}<b>1 枚</b>`], ['circle', `<i class="mn-circ"></i><b>丸い写真</b>`]],
       go: addPhotos,
     },
     text: {
       title: 'テキスト',
-      items: [['title', '<b class="t1">見出し</b>'], ['body', '<b>本文</b>'], ['list', '<b>✓ の一覧</b>'], ['band', '<b class="t2">帯つき見出し</b>'], ['tate', '<b>縦書き</b>'], ['note', `${ic('note', 26)}<b>説明と線</b>`]],
+      items: [['text', '<b class="t1">テキスト</b>'], ['band', '<b class="t2">帯つき</b>'], ['tate', '<b>縦書き</b>'], null, ['list', '<b>✓ の一覧</b>'], ['note', `${ic('note', 26)}<b>説明と線</b>`]],
       go: addText,
     },
     shape: {
       title: '図形',
-      items: [['pen', `${ic('pen', 26)}<b>ペン（手で描く）</b>`], ['rect', `${ic('rect', 26)}<b>四角</b>`], ['round', `${ic('round', 26)}<b>角丸の四角</b>`], ['ellipse', `${ic('ellipse', 26)}<b>丸</b>`], ['triangle', `${ic('triangle', 26)}<b>三角</b>`], ['line', `${ic('line', 26)}<b>線</b>`], ['arrow', `${ic('arrow', 26)}<b>矢印</b>`], ['curve', `${ic('curve', 26)}<b>曲線</b>`], ['chevron', `${ic('chevron', 26)}<b>山かっこ（›）</b>`]],
+      items: [['rect', `${ic('rect', 26)}<b>四角</b>`], ['round', `${ic('round', 26)}<b>角丸の四角</b>`], ['ellipse', `${ic('ellipse', 26)}<b>丸</b>`], ['triangle', `${ic('triangle', 26)}<b>三角</b>`], null, ['line', `${ic('line', 26)}<b>線</b>`], ['arrow', `${ic('arrow', 26)}<b>矢印</b>`], ['curve', `${ic('curve', 26)}<b>曲線</b>`], ['chevron', `${ic('chevron', 26)}<b>山かっこ（›）</b>`]],
       go: addShape,
     },
     ...(opts.stock && {
@@ -377,12 +381,13 @@ export function openManual(opts: ManualOptions): void {
     closePop();
     if (was === k) return;
     stage.endText();
+    if (k === 'pen') return pen.start();
     pen.stop();
     if (k === 'image' && !opts.stock) return pickImage(false);
     if (k === 'tpl') return templates();
     const m = MENU[k];
     b.classList.add('on');
-    pop = h(`<div class="mn-pop" data-k="${k}" role="menu" aria-label="${m.title}を追加"><b class="mn-pop-h">${m.title}</b>${m.items.map(([i, t]) => `<button role="menuitem" data-i="${i}">${t}</button>`).join('')}</div>`);
+    pop = h(`<div class="mn-pop" data-k="${k}" role="menu" aria-label="${m.title}を追加"><b class="mn-pop-h">${m.title}</b>${m.items.map((x) => (x ? `<button role="menuitem" data-i="${x[0]}">${x[1]}</button>` : '<hr>')).join('')}</div>`);
     pop.onclick = (ev) => {
       const i = (ev.target as Element).closest<HTMLElement>('[data-i]');
       if (!i) return;
@@ -398,50 +403,79 @@ export function openManual(opts: ManualOptions): void {
     if (pop && !(e.target as Element).closest('.mn-pop, .mn-rail')) closePop();
   }, true);
 
-  /* ---------- マイテンプレート ---------- */
-  const templates = () => {
-    const s = sheet(el, 'マイテンプレート', `<div class="mn-tpls"></div>
-      <div class="mn-save"><label class="m-float"><input type="text" value="${esc(ed.doc.name || '')}" placeholder=" "><span>テンプレートの名前</span></label><button class="mn-btn pri" data-save>今の作品を保存</button></div>
-      <p class="mn-note">${ic('lock', 14)}この端末に保存します。症例写真・明るさ・色味は入りません（配置・テキスト・図形だけ）。</p>`);
-    const box = s.el.querySelector<HTMLElement>('.mn-tpls')!;
+  /* ---------- テンプレート ---------- */
+  /** 絵の一覧から選ぶ。start = 作り始めるとき（白紙も選べる） */
+  const templates = (start = false) => {
+    const empty = ed.doc.pages.every((p) => !p.layers.length && !p.bgImage);
+    let addTo = false;
+    const s = sheet(el, start ? 'どれから始めますか' : 'テンプレート', `${empty ? '' : `<div class="mn-seg mn-gal-to" role="group" aria-label="選んだあと"><button data-to="0" class="on" aria-pressed="true">今の作品を置きかえる</button><button data-to="1" aria-pressed="false">ページに足す</button></div>`}
+      <div class="mn-gal"></div>
+      <details class="mn-gal-save" ${start || empty ? 'hidden' : ''}><summary>${ic('chev', 14)}今の作品をテンプレートに保存する</summary><div class="mn-save"><label class="m-float"><input type="text" value="${esc(ed.doc.name || '')}" placeholder=" "><span>テンプレートの名前</span></label><button class="mn-btn pri" data-save>保存</button></div>
+      <p class="mn-note">${ic('lock', 14)}この端末に保存します。症例写真・明るさ・色味は入りません（配置・テキスト・図形だけ）。</p></details>`);
+    s.el.querySelector('.mn-sheet')!.classList.add('wide');
+    s.el.querySelectorAll<HTMLElement>('[data-to]').forEach((b) => (b.onclick = () => {
+      addTo = b.dataset.to === '1';
+      s.el.querySelectorAll<HTMLElement>('[data-to]').forEach((x) => (x.classList.toggle('on', x === b), x.setAttribute('aria-pressed', String(x === b))));
+    }));
+    const from = { shots: opts.noFill ? [] : ed.shots, facts: opts.facts };
+    const box = s.el.querySelector<HTMLElement>('.mn-gal')!;
+    const use = (name: string, pages: Page[]) => {
+      s.remove();
+      ed.sel = new Set();
+      ed.crop = null;
+      if (addTo) {
+        ed.pi = ed.doc.pages.length;
+        return ed.setDoc({ ...ed.doc, pages: [...ed.doc.pages, ...pages] });
+      }
+      const next = carryShots(ed.doc.pages, pages);
+      ed.pi = 0;
+      ed.setDoc({ ...ed.doc, pages: next });
+      stage.fit();
+      if (!empty) toast(`「${name}」に置きかえました`, { undo: undoThis() });
+    };
+    /** 絵は、画面を止めないように 1 枚ずつ描く */
+    let line = Promise.resolve();
+    const paint = (slot: Element, pages: Page[]) => {
+      line = line.then(async () => {
+        await new Promise((r) => setTimeout(r));
+        if (!s.el.isConnected) return;
+        await prepareImages({ ...ed.doc, pages }).catch((e) => console.error(e));
+        const c = pages.map((p) => renderPage(p, ctx, { scale: 340 / Math.max(p.w, p.h), pages }));
+        slot.classList.remove('m-skel');
+        slot.append(...c);
+      }).catch((e) => console.error(e));
+    };
+    const card = (name: string, note: string, pages: () => Page[], wide = false, del?: () => void) => {
+      const r = h(`<div class="mn-gc ${wide ? 'set' : ''}"><button data-go><span class="mn-gp m-skel"></span><b>${esc(name)}</b><small>${esc(note)}</small></button>${del ? `<button class="mn-ib sm" data-x aria-label="「${esc(name)}」を削除">${ic('trash', 18)}</button>` : ''}</div>`);
+      const P = pages();
+      (r.querySelector('[data-go]') as HTMLElement).onclick = () => use(name, P.map(copyPage));
+      if (del) (r.querySelector('[data-x]') as HTMLElement).onclick = del;
+      paint(r.querySelector('.mn-gp')!, P);
+      return r;
+    };
     const list = () => {
+      box.replaceChildren();
+      const row = (title: string, cards: HTMLElement[]) => {
+        const g = h('<div class="mn-gr"></div>');
+        g.append(...cards);
+        box.append(h(`<h3>${title}</h3>`), g);
+      };
+      if (start) {
+        const b = h(`<button class="mn-blank">${ic('page', 24)}<span><b>白紙から作る</b><small>写真・文字・図形を自由に置く</small></span></button>`);
+        b.onclick = () => s.remove();
+        box.append(b);
+      }
       const T = listTemplates();
-      box.replaceChildren(...(T.length ? [] : [h('<p class="mn-p">まだありません。今の作品の配置を、次からの型として保存できます。</p>')]));
-      T.forEach((t) => {
-        const r = h(`<div class="mn-tpl"><span class="mn-th m-skel"></span><div><b>${esc(t.name)}</b><small>${t.doc.pages.length} ページ・${t.doc.pages[0].w}×${t.doc.pages[0].h}</small>
-          <div class="mn-chips"><button class="mn-chip" data-x="use">これで作る</button><button class="mn-chip" data-x="add">ページに足す</button><button class="mn-ib sm" data-x="del" aria-label="「${esc(t.name)}」を削除">${ic('trash', 18)}</button></div></div></div>`);
-        const p0 = t.doc.pages[0];
-        void prepareImages(t.doc).then(() => {
-          r.firstElementChild!.classList.remove('m-skel');
-          r.firstElementChild!.append(renderPage(p0, ctx, { scale: 160 / Math.max(p0.w, p0.h), pages: t.doc.pages }));
-        });
-        r.onclick = async (e) => {
-          const x = (e.target as Element).closest<HTMLElement>('[data-x]')?.dataset.x;
-          if (!x) return;
-          e.stopPropagation();
-          if (x === 'del') {
-            if (await ask(el, { title: 'テンプレートを削除', text: `「${t.name}」を削除します。元には戻せません。`, ok: '削除する' })) {
-              removeTemplate(t.id);
-              list();
-            }
-            return;
-          }
-          s.remove();
-          const pages = t.doc.pages.map(copyPage);
-          ed.sel = new Set();
-          if (x === 'add') {
-            const at = ed.doc.pages.length;
-            ed.pi = at;
-            ed.setDoc({ ...ed.doc, pages: [...ed.doc.pages, ...pages] });
-          } else {
-            const next = carryShots(ed.doc.pages, pages);
-            ed.pi = 0;
-            ed.setDoc({ ...ed.doc, pages: next });
-            toast(`「${t.name}」に置きかえました`, { undo: undoThis() });
-          }
-        };
-        box.append(r);
-      });
+      if (T.length)
+        row('自分で作った形', T.map((t) => card(t.name, `${t.doc.pages.length} ページ`, () => t.doc.pages, false, async () => {
+          if (!(await ask(el, { title: 'テンプレートを削除', text: `「${t.name}」を削除します。元には戻せません。`, ok: '削除する' }))) return;
+          removeTemplate(t.id);
+          list();
+        })));
+      GROUPS.forEach((g) => row(g.title, [
+        ...(g.set ? [card(`${g.title} ${g.items.length}枚セット`, g.items.map((x) => x.name).join('・'), () => g.items.map((x) => x.make(from)), true)] : []),
+        ...g.items.map((x) => card(x.name, x.note, () => [x.make(from)])),
+      ]));
     };
     list();
     const save = s.el.querySelector<HTMLButtonElement>('[data-save]')!;
@@ -840,5 +874,5 @@ export function openManual(opts: ManualOptions): void {
   bar();
   pagesNow();
   stage.fit();
-  if (first.pick) templates();
+  if (first.pick) templates(true);
 }

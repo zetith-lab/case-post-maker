@@ -75,6 +75,13 @@ export function info(p: Patient | null): Info {
   return { names: names.join('、') || TODO.proc, short, prices: prices.length ? prices : [`□ ${TODO.proc}　${TODO.price}`], risk: risk.length ? `${risk.join('、')}など` : TODO.risk };
 }
 
+/** カスタムのテンプレートに入れる施術名・費用・リスク。表にないものは空にして、見本の文字のままにする */
+export function facts(p: Patient): { names: string[]; prices: string[]; risk: string } {
+  const i = info(p);
+  const known = MS.matchProcedures(p.procedures).length > 0;
+  return { names: i.short, prices: known ? i.prices.map((x) => x.replace(/^□ /, '')) : [], risk: i.risk === TODO.risk ? '' : i.risk };
+}
+
 /*
  * 表紙の決まり（公開済みの表紙 71 枚を数えて決めた）
  * ・紺の帯は高さ 318。左上に「鼻整形」と短い線、その右に明朝の見出し 1〜2 行、下に太字で術式の行

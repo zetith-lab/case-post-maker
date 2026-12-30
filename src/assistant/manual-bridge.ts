@@ -14,7 +14,7 @@ import { giveFiles, shotsOf, withFull } from './files';
 import { thumbOf } from './parts';
 import { forgetMade } from './patient';
 import { beginPost, endPost, madeFile, postSaved, savePost } from './drafts';
-import { POST_TYPE, postPages } from './post';
+import { facts, POST_TYPE, postPages } from './post';
 import { proposer, talkNow } from './propose';
 import { review } from './review';
 import { askSave } from './save-choice';
@@ -41,6 +41,8 @@ interface Manual {
     saved?(): boolean;
     lost?(doc: Doc): number;
     review?: typeof review;
+    facts?: { names: string[]; prices: string[]; risk: string };
+    noFill?: boolean;
     pages?: { label: string; note: string; make(): Page }[];
     stock?: { label: string; icon: string; open(use: (f: File) => Promise<void>): void };
     helper?: { label: string; icon: string; open(host: HTMLElement, doc: { get(): Doc; set(d: Doc): void }): void };
@@ -87,6 +89,8 @@ export async function startManual(start: Start, back: () => void, work: { id?: s
     helper: post ? proposer(start.doc) : undefined,
     ...(post && { images: start.images, saved: postSaved, review, pages: postPages() }),
     ...(mine && { saved: mine.saved, lost: mine.lost }),
+    noFill: !!work.free,
+    facts: post || work.free || !S.patient ? undefined : facts(S.patient),
     stock: post ? { label: '宣材', icon: 'photo', open: pickSenzai } : undefined,
     ctx,
     shots: S.rounds.flatMap((r) => r.shots.filter((s) => !s.skip).map((s) => ({ id: s.id, label: `${roundShort(r)}・${ANGLE_LABEL[s.angle]}`, round: roundShort(r), angle: ANGLE_LABEL[s.angle], thumb: thumbOf(s, 180, 240) }))),

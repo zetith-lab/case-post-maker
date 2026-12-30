@@ -134,7 +134,7 @@ const next = (p: dbx.Patient) => {
     setTalk(null);
   }
   if (dest === 'post') return void startManual({ from: 'doc', doc: postNow() }, () => void openPatient(p, 'post'));
-  void startManual({ from: 'blank' }, () => void openPatient(p, 'manual'));
+  void startManual({ from: 'template' }, () => void openPatient(p, 'manual'));
 };
 
 /** 押すとすぐ写真の画面へ進み、読み込みは裏で続ける */

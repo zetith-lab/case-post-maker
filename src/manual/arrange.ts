@@ -31,7 +31,7 @@ export function gridBoxes(W: number, H: number, cols: number, rows: number, gap:
 
 export const isBeforeRound = (r?: string) => !!r && /^(術前|before$)/i.test(r);
 /** 期間の見出し → 写真の上の表記（ほかの枠の BEFORE / AFTER とそろえる） */
-const roundText = (r: string) => (isBeforeRound(r) ? 'BEFORE' : r === '術直後' ? 'JUST AFTER' : r.replace(/^術後\s*/, 'AFTER ').trim());
+export const roundText = (r: string) => (isBeforeRound(r) ? 'BEFORE' : r === '術直後' ? 'JUST AFTER' : r.replace(/^術後\s*/, 'AFTER ').trim());
 
 /** 出てきた順（＝撮影した順）の期間 */
 export const roundsOf = (shots: ShotChoice[]) => [...new Set(shots.flatMap((s) => (s.round ? [s.round] : [])))];

@@ -208,13 +208,25 @@
 .mn-pick small { color: var(--m-fg); }
 .mn-pick .mn-ck { position: absolute; right: 12px; top: 12px; width: 28px; height: 28px; border-radius: 50%; background: var(--m-ac); color: #17140e; display: grid; place-items: center; }
 .mn .mn-pick.on { box-shadow: 0 0 0 2px var(--m-ac); }
-.mn-tpls { display: grid; gap: 8px; }
-.mn-tpl { display: flex; gap: 12px; align-items: center; background: var(--m-sf2); border-radius: 14px; padding: 8px; }
-.mn-tpl > div { flex: 1; min-width: 0; }
-.mn-tpl b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mn-tpl .mn-th { width: 72px; height: 90px; background: #111; }
-.mn-tpl .mn-chips { margin-top: 8px; }
-.mn .mn-tpl .mn-chip { background: var(--m-sf); }
+.mn-rail hr, .mn-pop hr { width: calc(100% - 16px); margin: 6px 8px; border: 0; border-top: 1px solid var(--m-sf2); }
+.mn-sheet.wide { width: min(1000px, 100%); }
+.mn-gal { display: grid; gap: 12px; }
+.mn-gal h3 { margin: 12px 0 0; font-size: 14px; font-weight: 600; }
+.mn-gal-to { width: min(420px, 100%); }
+.mn-gr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 45%), 1fr)); gap: 12px; align-items: start; }
+.mn-gc { position: relative; min-width: 0; }
+.mn-gc.set { grid-column: span 2; }
+.mn .mn-gc [data-go] { width: 100%; height: auto; padding: 8px; border-radius: 14px; background: var(--m-sf2); display: grid; gap: 4px; text-align: left; align-content: start; }
+.mn-gp { display: flex; gap: 8px; justify-content: center; align-items: center; height: 176px; border-radius: 8px; overflow: hidden; margin-bottom: 4px; }
+.mn-gp canvas { min-width: 0; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+.mn-gc.set .mn-gp canvas { max-width: calc((100% - 16px) / 3); }
+.mn-gc b, .mn-blank b { font-size: 14px; font-weight: 600; }
+.mn-gc small, .mn-blank small { font-size: 12px; line-height: 1.4; color: var(--m-mu); }
+.mn .mn-gc [data-x] { position: absolute; right: 12px; top: 12px; background: var(--m-sf); }
+.mn .mn-blank { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 16px; border-radius: 14px; background: var(--m-sf2); text-align: left; }
+.mn-blank span { display: grid; gap: 4px; }
+.mn-gal-save summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; }
+.mn-gal-save[open] summary svg { transform: rotate(90deg); }
 .mn-save { display: flex; gap: 8px; }
 .mn-save .m-float { flex: 1; min-width: 0; }
 .mn .mn-save input { min-height: 52px; border-radius: 14px; padding: 20px 12px 6px; }
